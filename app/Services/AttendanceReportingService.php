@@ -37,7 +37,10 @@ class AttendanceReportingService
                     ->where('work_date', '>=', $from->toDateString())->where('work_date', '<', $to->addDay()->toDateString()))
                 ->orWhereIn('id', AttendanceCorrectionRequest::query()->select('employee_id')->where('branch_id', $branch)
                     ->whereNull('attendance_record_id')->whereIn('status', ['approved', 'pending'])
-                    ->where('requested_date', '>=', $from->toDateString())->where('requested_date', '<', $to->addDay()->toDateString()))));
+                    ->where('requested_date', '>=', $from->toDateString())->where('requested_date', '<', $to->addDay()->toDateString()))))
+            ->when($filters['location_branch_id'] ?? null, fn (Builder $query, $branch) => $query->whereIn('id', AttendanceRecord::query()
+                ->select('employee_id')->where(fn (Builder $location) => $location->where('time_in_branch_id', $branch)->orWhere('time_out_branch_id', $branch))
+                ->where('work_date', '>=', $from->toDateString())->where('work_date', '<', $to->addDay()->toDateString())));
     }
 
     public function employeeOptions(array $filters): Collection
@@ -106,7 +109,7 @@ class AttendanceReportingService
                 $policies = $this->policies->forPeriod($batch, $start, $end);
                 $ids = $batch->modelKeys();
                 $range = [$start->toDateString(), $end->addDay()->toDateString()];
-                $records = AttendanceRecord::with(['branch', 'computation'])->whereIn('employee_id', $ids)
+                $records = AttendanceRecord::with(['branch', 'timeInBranch', 'timeOutBranch', 'computation'])->whereIn('employee_id', $ids)
                     ->where('work_date', '>=', $range[0])->where('work_date', '<', $range[1])->orderBy('id')->get();
                 $workDates = $records->mapWithKeys(fn (AttendanceRecord $record) => [$record->id => $record->work_date->toDateString()]);
                 $records = $records->groupBy(['employee_id', fn (AttendanceRecord $record) => $record->work_date->toDateString()]);
@@ -133,6 +136,11 @@ class AttendanceReportingService
                         if (isset($filters['branch_id']) && (int) $filters['branch_id'] !== $branchId) {
                             continue;
                         }
+                        if (isset($filters['location_branch_id']) && ! $sessions->contains(
+                            fn (AttendanceRecord $record): bool => in_array((int) $filters['location_branch_id'], [(int) $record->time_in_branch_id, (int) $record->time_out_branch_id], true)
+                        )) {
+                            continue;
+                        }
 
                         $eligible = $date >= $eligibleFrom && $employee->employment_status === 'active' && $employee->user?->account_status !== 'pending_activation';
                         if (! $eligible && $sessions->isEmpty() && $requests->isEmpty() && $policy['leave_ids'] === []) {
@@ -142,7 +150,7 @@ class AttendanceReportingService
                         $pending = $pendingLeave->get($employee->id, collect())->contains(
                             fn (LeaveRequest $leave): bool => $leave->start_date->toDateString() <= $date && $leave->end_date->toDateString() >= $date
                         );
-                        $row = $this->row($employee, $policy, $sessions, $requests, $branches->get($branchId), $eligible, $pending, $now);
+                        $row = $this->row($employee, $policy, $sessions, $requests, $branches->get($branchId), $eligible, $pending, $now, $branches);
                         if ($windowDays === 1) {
                             yield $row;
                         } else {
@@ -158,7 +166,7 @@ class AttendanceReportingService
         }
     }
 
-    private function row(Employee $employee, array $policy, Collection $sessions, Collection $corrections, ?string $branch, bool $eligible, bool $pendingLeave, CarbonImmutable $now): array
+    private function row(Employee $employee, array $policy, Collection $sessions, Collection $corrections, ?string $branch, bool $eligible, bool $pendingLeave, CarbonImmutable $now, Collection $branchNames): array
     {
         $approved = $corrections->where('status', 'approved');
         $manual = $approved->whereNull('attendance_record_id');
@@ -169,6 +177,14 @@ class AttendanceReportingService
         ])->concat($manual->map(fn (AttendanceCorrectionRequest $request): array => [$request->requested_time_in_at, $request->requested_time_out_at]));
         $in = $timestamps->pluck(0)->filter()->min();
         $out = $timestamps->pluck(1)->filter()->max();
+        $inRecord = $sessions->filter(fn (AttendanceRecord $record): bool => ($record->effective_time_in_at ?? $record->time_in_at) !== null)
+            ->sortBy(fn (AttendanceRecord $record): int => ($record->effective_time_in_at ?? $record->time_in_at)->getTimestamp())->first();
+        $outRecord = $sessions->filter(fn (AttendanceRecord $record): bool => ($record->effective_time_out_at ?? $record->time_out_at) !== null)
+            ->sortByDesc(fn (AttendanceRecord $record): int => ($record->effective_time_out_at ?? $record->time_out_at)->getTimestamp())->first();
+        $manualBranchId = $manual->first()?->branch_id;
+        $inBranchId = $inRecord?->time_in_branch_id ?? $manualBranchId;
+        $outBranchId = $outRecord?->time_out_branch_id ?? $manualBranchId;
+        $crossBranch = $inBranchId !== null && $outBranchId !== null && (int) $inBranchId !== (int) $outBranchId;
         $schedulePolicy = ($calculation?->policy['schedule'] ?? null) ? $calculation->policy : $policy;
         $schedule = $schedulePolicy['schedule'];
         $shift = $schedule ? $this->duration->shift($policy['date'], $schedule, $policy['timezone'], $schedulePolicy['adjusted_end']) : null;
@@ -207,6 +223,9 @@ class AttendanceReportingService
             'schedule' => $shift ? $schedule['name'].' · '.$shift['start']->format('H:i').'–'.$shift['end']->format('H:i')
                 .($shift['end']->toDateString() !== $policy['date'] ? ' (+1 day)' : '') : null,
             'in' => $timestamp($in), 'out' => $timestamp($out), 'minutes' => $calculation?->net_minutes,
+            'in_branch' => $inBranchId ? $branchNames->get($inBranchId) : null,
+            'out_branch' => $outBranchId ? $branchNames->get($outBranchId) : null,
+            'cross_branch' => $crossBranch ? 'Yes' : 'No',
             'late' => $calculation?->late_minutes, 'undertime' => $calculation?->undertime_minutes,
             'status' => implode('; ', $status ?: [$leave ?: ($eligible ? 'Scheduled work' : 'Recorded history')]),
             'leave' => $leave, 'scheduled' => $scheduled && ($eligible || $in !== null || $leaveDays > 0),

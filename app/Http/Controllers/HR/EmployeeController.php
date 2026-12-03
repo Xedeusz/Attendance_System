@@ -66,8 +66,15 @@ class EmployeeController extends Controller
     public function store(EmployeeRequest $request, EmployeeService $service, InvitationService $invitations): RedirectResponse
     {
         $result = $service->save($request->validated());
+        $status = $invitations->deliver($result['issued']);
+        if ($result['allocations']['allocated'] > 0) {
+            $status .= ' Initial annual leave credits were allocated for '.now(config('attendance.timezone'))->format('Y').'.';
+        }
+        if ($result['allocations']['review'] > 0) {
+            $status .= ' Existing balances were preserved for HR review instead of adding duplicate annual credits.';
+        }
 
-        return redirect()->route('hr.employees.show', $result['employee'])->with('status', $invitations->deliver($result['issued']));
+        return redirect()->route('hr.employees.show', $result['employee'])->with('status', $status);
     }
 
     public function update(EmployeeRequest $request, Employee $employee, EmployeeService $service, InvitationService $invitations): RedirectResponse

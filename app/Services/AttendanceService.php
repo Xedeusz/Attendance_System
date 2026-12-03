@@ -22,7 +22,7 @@ use Illuminate\Validation\ValidationException;
 
 class AttendanceService
 {
-    public function __construct(private GeofencingService $geofencing, private AttendancePhotoStorage $photos, private AuditService $audit, private AttendanceComputationService $computations) {}
+    public function __construct(private BranchGeofenceService $geofences, private AttendancePhotoStorage $photos, private AuditService $audit, private AttendanceComputationService $computations) {}
 
     public function employee(User $actor): Employee
     {
@@ -58,9 +58,7 @@ class AttendanceService
 
     public function snapshot(mixed $assignment): array
     {
-        $branch = $assignment->branch;
-
-        return ['branch_id' => $branch->id, 'branch_code' => $branch->branch_code, 'branch_name' => $branch->branch_name, 'latitude' => $branch->latitude, 'longitude' => $branch->longitude, 'radius' => $branch->geofence_radius_meters, 'accuracy_limit' => (string) config('attendance.max_accuracy_meters'), 'max_age_seconds' => (int) config('attendance.location_max_age_seconds'), 'policy' => config('attendance.policy_version')];
+        return $this->geofences->snapshot($assignment->branch);
     }
 
     public function open(Employee $employee): ?AttendanceRecord
@@ -98,9 +96,9 @@ class AttendanceService
                 throw ValidationException::withMessages(['assignment' => 'Your branch changed during the open session. Contact HR for assistance.']);
             }
             $token = bin2hex(random_bytes(32));
-            $capture = AttendanceCaptureSession::create(['id' => (string) Str::uuid(), 'employee_id' => $employee->id, 'branch_id' => $assignment->branch_id, 'assignment_id' => $assignment->id, 'attendance_record_id' => $record?->id, 'action' => $action, 'token_hash' => hash('sha256', $token), 'session_hash' => $this->binding($fresh), 'attendance_version' => $employee->attendance_version, 'branch_snapshot' => $this->snapshot($assignment), 'expires_at' => now()->addSeconds(config('attendance.capture_seconds'))]);
+            $capture = AttendanceCaptureSession::create(['id' => (string) Str::uuid(), 'employee_id' => $employee->id, 'branch_id' => $assignment->branch_id, 'assignment_id' => $assignment->id, 'attendance_record_id' => $record?->id, 'action' => $action, 'token_hash' => hash('sha256', $token), 'session_hash' => $this->binding($fresh), 'attendance_version' => $employee->attendance_version, 'branch_snapshot' => $this->snapshot($assignment), 'geofence_hash' => $this->geofences->configurationHash(), 'expires_at' => now()->addSeconds(config('attendance.capture_seconds'))]);
 
-            return ['id' => $capture->id, 'token' => $token, 'expires_at' => $capture->expires_at->toIso8601String(), 'branch' => $capture->branch_snapshot, 'action' => $action, 'server_time' => now()->toIso8601String()];
+            return ['id' => $capture->id, 'token' => $token, 'expires_at' => $capture->expires_at->toIso8601String(), 'branch' => $capture->branch_snapshot, 'branches' => $this->geofences->eligible()->map(fn (Branch $branch): array => $this->geofences->snapshot($branch))->values()->all(), 'action' => $action, 'server_time' => now()->toIso8601String()];
         });
     }
 
@@ -117,7 +115,8 @@ class AttendanceService
         abort_if($capture->expires_at->isPast(), 409, 'This capture session expired. Start again and take a fresh photo.');
         abort_if($capture->attendance_version !== (int) $employee->attendance_version, 409, 'Attendance changed in another request. Check your history before starting again.');
         $assignment = $this->assignment($employee);
-        abort_if($capture->assignment_id !== $assignment->id || $capture->branch_snapshot !== $this->snapshot($assignment), 409, 'The assignment or geofence policy changed. Start a new capture.');
+        abort_if($capture->assignment_id !== $assignment->id, 409, 'The assignment changed. Start a new capture.');
+        abort_if($capture->geofence_hash !== $this->geofences->configurationHash(), 409, 'The assignment or geofence policy changed. Start a new capture.');
     }
 
     public function preview(User $actor, AttendanceCaptureSession $capture, array $input): array
@@ -126,14 +125,14 @@ class AttendanceService
         $this->freshCapture($capture, $this->employee($actor));
         abort_if($capture->consumed_at, 409, 'This capture session was already submitted.');
 
-        return $this->geofencing->evaluate($capture->branch_snapshot, $input, (int) now()->valueOf());
+        return $this->geofences->detect($input, (int) now()->valueOf(), isset($input['branch_id']) ? (int) $input['branch_id'] : null);
     }
 
     public function submit(User $actor, AttendanceCaptureSession $capture, array $data, UploadedFile $file, Carbon $receivedAt): array
     {
         $this->authorizeCapture($actor, $capture, $data['token']);
         $photo = $this->photos->prepare($file);
-        $fingerprint = hash('sha256', json_encode([$photo['file_hash'], array_intersect_key($data, array_flip(['latitude', 'longitude', 'accuracy', 'retrieved_at', 'request_review', 'exception_reason']))], JSON_PRESERVE_ZERO_FRACTION));
+        $fingerprint = hash('sha256', json_encode([$photo['file_hash'], array_intersect_key($data, array_flip(['latitude', 'longitude', 'accuracy', 'retrieved_at', 'branch_id', 'request_review', 'exception_reason']))], JSON_PRESERVE_ZERO_FRACTION));
         $path = $this->photos->store($photo);
         $kept = false;
         $linked = false;
@@ -152,23 +151,25 @@ class AttendanceService
                     throw ValidationException::withMessages(['attendance' => 'The server clock precedes Time In. Contact HR; no Time Out was recorded.']);
                 }
                 abort_if($open?->id !== $capture->attendance_record_id, 409, 'The attendance session changed. Refresh your attendance page.');
-                $geo = $this->geofencing->evaluate($capture->branch_snapshot, $data, (int) now()->valueOf());
+                $geo = $this->geofences->detect($data, (int) now()->valueOf(), isset($data['branch_id']) ? (int) $data['branch_id'] : null);
                 $reused = AttendancePhotoEvidence::where('file_hash', $photo['file_hash'])->whereHas('event', fn ($query) => $query->where('employee_id', $employee->id))->exists();
                 $needsReview = ! $geo['validated'] || $reused;
                 if ($needsReview && (! config('attendance.allow_review_requests') || empty($data['request_review']) || mb_strlen($data['exception_reason'] ?? '') < 10)) {
-                    throw ValidationException::withMessages(['location' => $reused ? 'This image matches previous evidence. Retake the photo, or explicitly request HR review.' : 'Location did not pass ('.str_replace('_', ' ', $geo['status']).'). Retry, or explicitly request HR review.']);
+                    throw ValidationException::withMessages(['location' => $reused ? 'This image matches previous evidence. Retake the photo, or explicitly request HR review.' : $geo['message'].($geo['nearest'] ? ' Nearest branch: '.$geo['nearest']['branch_name'].' ('.round((float) $geo['nearest']['distance']).' m away, allowed '.$geo['nearest']['radius'].' m).' : '').' Retry, or explicitly request HR review.']);
                 }
                 $verification = $needsReview ? 'pending_review' : 'location_validated';
                 $review = $needsReview ? 'pending' : 'not_required';
-                $initialPolicy = $open ? null : $this->computations->initialPolicy($employee, Branch::findOrFail($capture->branch_id), $receivedAt);
-                $record = $open ?? AttendanceRecord::create(['employee_id' => $employee->id, 'branch_id' => $capture->branch_id, 'work_date' => $initialPolicy['date'], 'session_status' => 'pending', 'verification_status' => $verification, 'review_status' => $review]);
+                $branch = collect($geo['branch'] ?? $geo['nearest'] ?? $capture->branch_snapshot)->except('distance')->all();
+                $assignment = $open ? null : $this->assignment($employee);
+                $initialPolicy = $open ? null : $this->computations->initialPolicy($employee, $assignment->branch, $receivedAt);
+                $record = $open ?? AttendanceRecord::create(['employee_id' => $employee->id, 'branch_id' => $assignment->branch_id, 'work_date' => $initialPolicy['date'], 'session_status' => 'pending', 'verification_status' => $verification, 'review_status' => $review]);
                 $location = isset($data['latitude']) ? collect($data)->only(['latitude', 'longitude', 'accuracy', 'retrieved_at'])->all() : null;
-                $event = AttendanceEvent::create(['attendance_record_id' => $record->id, 'employee_id' => $employee->id, 'branch_id' => $capture->branch_id, 'capture_session_id' => $capture->id, 'event_type' => $capture->action, 'occurred_at' => $receivedAt, 'location' => $location, 'accuracy_meters' => $data['accuracy'] ?? null, 'distance_meters' => $geo['distance'], 'geofence_status' => $geo['status'], 'verification_status' => $verification, 'review_status' => $review, 'exception_reason' => $needsReview ? ($reused ? 'Repeated image signal. ' : '').$data['exception_reason'] : null, 'branch_snapshot' => $capture->branch_snapshot]);
+                $event = AttendanceEvent::create(['attendance_record_id' => $record->id, 'employee_id' => $employee->id, 'branch_id' => $branch['branch_id'], 'capture_session_id' => $capture->id, 'event_type' => $capture->action, 'occurred_at' => $receivedAt, 'location' => $location, 'accuracy_meters' => $data['accuracy'] ?? null, 'distance_meters' => $geo['distance'], 'geofence_status' => $geo['status'], 'verification_status' => $verification, 'review_status' => $review, 'exception_reason' => $needsReview ? ($reused ? 'Repeated image signal. ' : '').$data['exception_reason'] : null, 'branch_snapshot' => $branch]);
                 $event->photo()->create([...collect($photo)->except('bytes')->all(), 'storage_disk' => 'attendance', 'storage_path' => $path, 'mime_type' => 'image/jpeg']);
-                $capture->update(['consumed_at' => now(), 'request_hash' => $fingerprint]);
+                $capture->update(['branch_id' => $branch['branch_id'], 'branch_snapshot' => $branch, 'consumed_at' => now(), 'request_hash' => $fingerprint]);
                 $employee->increment('attendance_version');
                 $this->refreshRecord($record, $initialPolicy);
-                $this->audit->record($needsReview ? 'attendance.flagged' : 'attendance.'.$capture->action.'_recorded', $event, ['record_id' => $record->id, 'geofence_status' => $geo['status']]);
+                $this->audit->record($needsReview ? 'attendance.flagged' : 'attendance.'.$capture->action.'_recorded', $event, ['record_id' => $record->id, 'branch_id' => $branch['branch_id'], 'geofence_status' => $geo['status']]);
                 $this->audit->record('attendance.submitted', $event);
                 $linked = true;
 
@@ -193,7 +194,7 @@ class AttendanceService
         $pending = $events->where('review_status', 'pending')->isNotEmpty();
         $status = $in ? ($out ? 'completed' : 'open') : ($pending ? 'pending' : 'cancelled');
         $verification = $pending ? 'pending_review' : ($accepted->contains('verification_status', 'exception_approved') ? 'exception_approved' : ($in ? 'location_validated' : 'rejected'));
-        $record->update(['time_in_at' => $in?->occurred_at, 'time_out_at' => $out?->occurred_at, 'session_status' => $status, 'verification_status' => $verification, 'review_status' => $pending ? 'pending' : ($events->contains('review_status', 'approved') ? 'approved' : ($events->contains('review_status', 'rejected') ? 'rejected' : 'not_required'))]);
+        $record->update(['time_in_at' => $in?->occurred_at, 'time_out_at' => $out?->occurred_at, 'time_in_branch_id' => $in?->branch_id, 'time_out_branch_id' => $out?->branch_id, 'session_status' => $status, 'verification_status' => $verification, 'review_status' => $pending ? 'pending' : ($events->contains('review_status', 'approved') ? 'approved' : ($events->contains('review_status', 'rejected') ? 'rejected' : 'not_required'))]);
         $this->computations->capture($record, initialPolicy: $initialPolicy);
     }
 
@@ -228,7 +229,7 @@ class AttendanceService
         }
         $open = $this->open($employee);
 
-        return ['canTimeIn' => $eligible && ! $open, 'canTimeOut' => $eligible && $open?->time_in_at !== null && $open?->review_status !== 'pending', 'label' => $open ? ($open->review_status === 'pending' ? 'Pending HR review' : 'Clocked in') : 'Not clocked in', 'pendingReview' => $open?->review_status === 'pending', 'eligibilityError' => $eligibilityError, 'employeeName' => $employee->full_name, 'employeeSummary' => $employee->employee_number.' · '.($assignment?->branch->branch_name ?? 'No eligible branch')];
+        return ['canTimeIn' => $eligible && ! $open, 'canTimeOut' => $eligible && $open?->time_in_at !== null && $open?->review_status !== 'pending', 'label' => $open ? ($open->review_status === 'pending' ? 'Pending HR review' : 'Clocked in') : 'Not clocked in', 'pendingReview' => $open?->review_status === 'pending', 'eligibilityError' => $eligibilityError, 'employeeName' => $employee->full_name, 'employeeSummary' => $employee->employee_number.' · '.($assignment?->branch->branch_name ?? 'No eligible branch'), 'assignedBranch' => $assignment?->branch->branch_name];
     }
 
     public function status(User $actor, AttendanceCaptureSession $capture): array
@@ -255,7 +256,7 @@ class AttendanceService
             default => 'Attendance saved. Reported location passed the configured checks; photo origin and physical presence are not independently proven.',
         };
 
-        return ['event_id' => $event->id, 'record_id' => $event->attendance_record_id, 'action' => $event->event_type, 'occurred_at' => $event->occurred_at->toIso8601String(), 'verification_status' => $event->verification_status, 'review_status' => $event->review_status, 'attendance' => $this->availability($employee ?? Employee::findOrFail($event->employee_id)), 'geofence_status' => $event->geofence_status, 'branch' => $event->branch_snapshot['branch_name'], 'message' => $message, 'record_url' => route('attendance.show', $event->attendance_record_id)];
+        return ['event_id' => $event->id, 'record_id' => $event->attendance_record_id, 'action' => $event->event_type, 'occurred_at' => $event->occurred_at->toIso8601String(), 'verification_status' => $event->verification_status, 'review_status' => $event->review_status, 'attendance' => $this->availability($employee ?? Employee::findOrFail($event->employee_id)), 'geofence_status' => $event->geofence_status, 'branch' => $event->branch_snapshot['branch_name'], 'branch_id' => $event->branch_id, 'cross_branch' => $event->record?->cross_branch ?? false, 'message' => $message, 'record_url' => route('attendance.show', $event->attendance_record_id)];
     }
 
     public function requestAssistance(User $actor, array $data): void

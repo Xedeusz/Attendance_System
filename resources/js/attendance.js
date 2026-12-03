@@ -197,6 +197,7 @@ export default (Alpine) => {
                 this.capture = await this.api(options.startUrl, "POST", {
                     action,
                 });
+                this.adoptBranches(this.capture);
                 this.remaining = options.captureSeconds;
                 this.startLocation();
             } catch (error) {
@@ -487,6 +488,11 @@ export default (Alpine) => {
                         Object.entries(this.location).forEach(([key, value]) =>
                             data.append(key, String(value)),
                         );
+                    if (this.geo?.branch?.branch_id)
+                        data.append(
+                            "branch_id",
+                            String(this.geo.branch.branch_id),
+                        );
                     data.append(
                         "request_review",
                         this.requestReview ? "1" : "0",
@@ -539,6 +545,9 @@ export default (Alpine) => {
             this.capture = null;
             this.location = null;
             this.geo = null;
+            this.branches = [];
+            this.branchMatches = [];
+            this.explicitBranchId = null;
             this.uncertain = false;
             this.requestReview = false;
             this.reason = "";

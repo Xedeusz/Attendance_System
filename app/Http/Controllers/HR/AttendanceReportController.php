@@ -17,7 +17,8 @@ class AttendanceReportController extends Controller
 {
     private const CSV_COLUMNS = [
         'date' => 'Date', 'employee_number' => 'Employee ID', 'employee' => 'Employee Name',
-        'branch' => 'Branch', 'department' => 'Department', 'schedule' => 'Schedule',
+        'branch' => 'Branch', 'in_branch' => 'Time In Branch', 'out_branch' => 'Time Out Branch',
+        'cross_branch' => 'Cross-Branch Attendance', 'department' => 'Department', 'schedule' => 'Schedule',
         'in' => 'Time In', 'out' => 'Time Out', 'minutes' => 'Work Hours (Minutes)',
         'late' => 'Late (Minutes)', 'undertime' => 'Undertime (Minutes)',
         'status' => 'Attendance Status', 'leave' => 'Leave Status',

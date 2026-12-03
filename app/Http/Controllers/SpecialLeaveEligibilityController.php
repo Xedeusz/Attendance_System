@@ -8,6 +8,7 @@ use App\Models\SpecialLeaveEligibilityDocument;
 use App\Models\SpecialLeaveEligibilityRequest;
 use App\Services\LeaveTypeVisibilityService;
 use App\Services\SpecialLeaveEligibilityService;
+use App\Services\SpecialLeaveEventCategoryService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Crypt;
@@ -27,17 +28,27 @@ class SpecialLeaveEligibilityController extends Controller
         return view('leave.eligibility.index', ['requests' => SpecialLeaveEligibilityRequest::with(['type', 'entitlement'])->whereBelongsTo($employee)->latest('id')->paginate(10)]);
     }
 
-    public function create(Request $request, LeaveTypeVisibilityService $visibility): View
+    public function create(Request $request, LeaveTypeVisibilityService $visibility, SpecialLeaveEventCategoryService $eventCategories): View
     {
         Gate::authorize('create', SpecialLeaveEligibilityRequest::class);
 
         $employee = $request->user()->employee;
         abort_unless($employee, 403);
         $types = LeaveType::query()->whereIn('code', ['MATERNITY', 'PATERNITY'])->where('is_active', true)->orderBy('name')->get();
+        $applicableTypes = $visibility->applicableTypes($employee, $types);
+        $categoryOptions = $applicableTypes
+            ->mapWithKeys(fn (LeaveType $type): array => [(string) $type->id => $eventCategories->optionsForType($type)])
+            ->all();
+        $selectedTypeId = (string) old('leave_type_id', $request->query('leave_type_id'));
+        $selectedType = $applicableTypes->first(fn (LeaveType $type): bool => (string) $type->id === $selectedTypeId);
 
         return view('leave.eligibility.create', [
-            'types' => $visibility->applicableTypes($employee, $types)->pluck('name', 'id'),
+            'types' => $applicableTypes->pluck('name', 'id'),
             'sexRequiresCompletion' => $employee->sex === null,
+            'categoryOptions' => $categoryOptions,
+            'initialCategories' => $selectedType ? $eventCategories->categoriesForType($selectedType) : [],
+            'selectedTypeId' => $selectedTypeId,
+            'selectedCategory' => (string) old('event_category'),
         ]);
     }
 
@@ -48,11 +59,21 @@ class SpecialLeaveEligibilityController extends Controller
         return redirect()->route('employee.leave.eligibility.show', $eligibilityRequest)->with('status', 'Eligibility verification request submitted for HR review.');
     }
 
-    public function show(SpecialLeaveEligibilityRequest $eligibilityRequest): View
+    public function show(SpecialLeaveEligibilityRequest $eligibilityRequest, SpecialLeaveEventCategoryService $eventCategories): View
     {
         Gate::authorize('view', $eligibilityRequest);
+        $eligibilityRequest->load(['type', 'documents', 'activities.actor', 'entitlement']);
+        $categories = $eventCategories->categoriesForType($eligibilityRequest->type);
+        $categoryLabel = $eventCategories->label($eligibilityRequest->event_category);
+        if (! array_key_exists($eligibilityRequest->event_category, $categories)) {
+            $categories = [$eligibilityRequest->event_category => $categoryLabel.' (historical — HR review required)'] + $categories;
+        }
 
-        return view('leave.eligibility.show', ['eligibilityRequest' => $eligibilityRequest->load(['type', 'documents', 'activities.actor', 'entitlement'])]);
+        return view('leave.eligibility.show', [
+            'eligibilityRequest' => $eligibilityRequest,
+            'eventCategories' => $categories,
+            'eventCategoryLabel' => $categoryLabel,
+        ]);
     }
 
     public function update(StoreSpecialLeaveEligibilityRequest $request, SpecialLeaveEligibilityRequest $eligibilityRequest, SpecialLeaveEligibilityService $service): RedirectResponse

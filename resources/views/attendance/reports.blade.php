@@ -22,7 +22,7 @@
                     <input class="field" id="report-{{ $field }}" name="{{ $field }}" type="date" value="{{ old($field, $filters[$field]) }}" min="1900-01-01" max="2099-12-31" required @if($errors->has($field)) aria-invalid="true" @endif>
                 </div>
             @endforeach
-            @foreach(['branch_id' => ['Branch', 'All Branches', $branches], 'department_id' => ['Department', 'All Departments', $departments], 'employee_id' => ['Employee', 'All Employees', $employees->mapWithKeys(fn ($employee) => [$employee->id => $employee->full_name.' · '.$employee->employee_number])]] as $field => [$label, $all, $options])
+            @foreach(['branch_id' => ['Branch', 'All Branches', $branches], 'location_branch_id' => ['Attendance Location', 'All Attendance Branches', $branches], 'department_id' => ['Department', 'All Departments', $departments], 'employee_id' => ['Employee', 'All Employees', $employees->mapWithKeys(fn ($employee) => [$employee->id => $employee->full_name.' · '.$employee->employee_number])]] as $field => [$label, $all, $options])
                 <div class="grid min-w-0 gap-1 text-sm font-semibold">
                     <label for="report-{{ $field }}">{{ $label }}</label>
                     <select class="field" id="report-{{ $field }}" name="{{ $field }}" @if($errors->has($field)) aria-invalid="true" @endif>
@@ -55,7 +55,7 @@
                 </div>
             @endforeach
         </dl>
-        <p class="mt-2 text-xs text-slate-600">Workdays count each employee’s scheduled days before approved leave. Present days count scheduled days with a qualifying Time In. Leave is shown in day-equivalents. Work hours sum net minutes from complete attendance.</p>
+        <p class="mt-2 text-xs text-slate-600">Workdays count each employee’s scheduled days before approved leave. Present days count scheduled days with a qualifying Time In. Leave is shown in day-equivalents. Work hours sum net minutes from complete attendance. The Branch filter uses the employee’s assigned branch; Attendance Location matches sessions recorded at that Time In or Time Out branch.</p>
     </section>
 
     <section aria-labelledby="report-results" class="rounded-xl border border-slate-200 bg-white">
@@ -77,7 +77,7 @@
                             <th scope="col" class="p-2!" aria-sort="{{ ($filters['direction'] ?? 'asc') === 'asc' ? 'ascending' : 'descending' }}">
                                 <a class="underline underline-offset-2" href="{{ route('hr.attendance-reports.index', [...$filters, 'direction' => ($filters['direction'] ?? 'asc') === 'asc' ? 'desc' : 'asc']) }}">Date <span aria-hidden="true">{{ ($filters['direction'] ?? 'asc') === 'asc' ? '↑' : '↓' }}</span></a>
                             </th>
-                            @foreach(['Employee', 'Employee ID', 'Branch', 'Department', 'Schedule', 'Time In', 'Time Out', 'Work Hours', 'Late', 'Undertime', 'Status', 'Action'] as $label)
+                            @foreach(['Employee', 'Employee ID', 'Branch', 'Time In Branch', 'Time Out Branch', 'Cross-Branch', 'Department', 'Schedule', 'Time In', 'Time Out', 'Work Hours', 'Late', 'Undertime', 'Status', 'Action'] as $label)
                                 <th scope="col" class="p-2!">{{ $label }}</th>
                             @endforeach
                         </tr>
@@ -87,7 +87,11 @@
                             <tr>
                                 <td class="p-2! whitespace-nowrap!">{{ $row['date'] }}</td>
                                 <th scope="row" class="sticky start-0 max-w-36 bg-white! p-2! font-semibold whitespace-normal!">{{ $row['employee'] }}</th>
-                                @foreach(['employee_number', 'branch', 'department', 'schedule'] as $field)
+                                @foreach(['employee_number', 'branch', 'in_branch', 'out_branch'] as $field)
+                                    <td class="p-2! whitespace-nowrap!">{{ $row[$field] ?? '—' }}</td>
+                                @endforeach
+                                <td class="p-2!">@if($row['cross_branch'] === 'Yes')<x-badge tone="blue">Cross-Branch</x-badge>@else<span class="text-slate-500">No</span>@endif</td>
+                                @foreach(['department', 'schedule'] as $field)
                                     <td class="p-2!">{{ $row[$field] ?? '—' }}</td>
                                 @endforeach
                                 @foreach(['in', 'out'] as $field)

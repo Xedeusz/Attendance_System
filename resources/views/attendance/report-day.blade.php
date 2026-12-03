@@ -5,7 +5,8 @@
     <section aria-label="Daily attendance details" class="rounded-xl border border-slate-200 bg-white p-5">
         <dl class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             @foreach([
-                'Employee ID' => $row['employee_number'], 'Date' => $row['date'], 'Branch' => $row['branch'],
+                'Employee ID' => $row['employee_number'], 'Date' => $row['date'], 'Assigned Branch' => $row['branch'],
+                'Time In Branch' => $row['in_branch'], 'Time Out Branch' => $row['out_branch'], 'Cross-Branch Attendance' => $row['cross_branch'],
                 'Department' => $row['department'], 'Schedule' => $row['schedule'], 'Time zone' => config('attendance.timezone'),
                 'Time In' => $row['in'], 'Time Out' => $row['out'],
                 'Work Hours' => $row['minutes'] === null ? null : intdiv($row['minutes'], 60).'h '.($row['minutes'] % 60).'m',

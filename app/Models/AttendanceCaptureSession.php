@@ -12,7 +12,7 @@ class AttendanceCaptureSession extends Model
 
     protected $keyType = 'string';
 
-    protected $fillable = ['id', 'employee_id', 'branch_id', 'assignment_id', 'attendance_record_id', 'action', 'token_hash', 'session_hash', 'attendance_version', 'branch_snapshot', 'expires_at', 'consumed_at', 'request_hash'];
+    protected $fillable = ['id', 'employee_id', 'branch_id', 'assignment_id', 'attendance_record_id', 'action', 'token_hash', 'session_hash', 'attendance_version', 'branch_snapshot', 'geofence_hash', 'expires_at', 'consumed_at', 'request_hash'];
 
     protected $hidden = ['token_hash', 'session_hash', 'request_hash'];
 

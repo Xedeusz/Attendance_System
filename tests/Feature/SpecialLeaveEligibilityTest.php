@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Employee;
 use App\Models\EmployeeLeaveBalance;
 use App\Models\LeaveBalanceTransaction;
 use App\Models\LeaveEntitlement;
@@ -87,5 +88,104 @@ class SpecialLeaveEligibilityTest extends TestCase
 
         $this->assertSame('7.00', LeaveEntitlement::sole()->granted_days);
         $this->actingAs($employee->user)->get(route('employee.leave.create'))->assertOk()->assertSee('7 days available');
+    }
+
+    public function test_event_category_options_follow_recorded_sex_and_selected_special_leave_type(): void
+    {
+        $maternity = LeaveType::factory()->create(['code' => 'MATERNITY', 'name' => 'Maternity Leave', 'affects_balance' => true]);
+        $paternity = LeaveType::factory()->create(['code' => 'PATERNITY', 'name' => 'Paternity Leave', 'affects_balance' => true]);
+
+        $female = Employee::factory()->create(['sex' => 'female']);
+        $this->actingAs($female->user)->get(route('employee.leave.eligibility.create', ['leave_type_id' => $maternity->id]))
+            ->assertOk()
+            ->assertSee('Select Event Category')
+            ->assertSee('Expected Childbirth')
+            ->assertSee('Live Childbirth')
+            ->assertSee('Live Childbirth — Qualified Solo Parent')
+            ->assertSee('Miscarriage or Emergency Termination of Pregnancy')
+            ->assertDontSee("Spouse's Expected or Actual Delivery")
+            ->assertDontSee('paternity_qualifying_event')
+            ->assertDontSee('Paternity Leave')
+            ->assertDontSee('Other circumstance for HR review');
+
+        $male = Employee::factory()->create(['sex' => 'male']);
+        $this->actingAs($male->user)->get(route('employee.leave.eligibility.create', ['leave_type_id' => $paternity->id]))
+            ->assertOk()
+            ->assertSee('Select Event Category')
+            ->assertSee("Spouse's Expected or Actual Delivery")
+            ->assertDontSee('Expected Childbirth')
+            ->assertDontSee('Miscarriage or Emergency Termination of Pregnancy')
+            ->assertDontSee('actual_live_childbirth')
+            ->assertDontSee('Maternity Leave')
+            ->assertDontSee('Other circumstance for HR review');
+    }
+
+    public function test_backend_rejects_event_categories_from_the_other_special_leave_type(): void
+    {
+        $maternity = LeaveType::factory()->create(['code' => 'MATERNITY', 'name' => 'Maternity Leave', 'affects_balance' => true]);
+        $paternity = LeaveType::factory()->create(['code' => 'PATERNITY', 'name' => 'Paternity Leave', 'affects_balance' => true]);
+        $payload = ['actual_event_date' => '2026-11-20', 'additional_information' => 'Attempted cross-type event category submission for verification.', 'employee_declaration' => 1];
+
+        $female = Employee::factory()->create(['sex' => 'female']);
+        $this->actingAs($female->user)->post(route('employee.leave.eligibility.store'), $payload + ['leave_type_id' => $maternity->id, 'event_category' => 'paternity_qualifying_event'])
+            ->assertSessionHasErrors(['event_category' => 'The selected event category is not applicable to this leave type.']);
+
+        $male = Employee::factory()->create(['sex' => 'male']);
+        $this->actingAs($male->user)->post(route('employee.leave.eligibility.store'), $payload + ['leave_type_id' => $paternity->id, 'event_category' => 'miscarriage_or_emergency_termination'])
+            ->assertSessionHasErrors(['event_category' => 'The selected event category is not applicable to this leave type.']);
+
+        $this->assertDatabaseCount('special_leave_eligibility_requests', 0);
+    }
+
+    public function test_existing_request_loads_only_its_own_event_categories_and_keeps_a_valid_selection(): void
+    {
+        $employee = Employee::factory()->create(['sex' => 'female']);
+        $maternity = LeaveType::factory()->create(['code' => 'MATERNITY', 'name' => 'Maternity Leave', 'affects_balance' => true]);
+        $request = SpecialLeaveEligibilityRequest::factory()->create([
+            'employee_id' => $employee->id, 'leave_type_id' => $maternity->id,
+            'event_category' => 'miscarriage_or_emergency_termination', 'actual_event_date' => '2026-11-20',
+            'status' => 'additional_information_required',
+        ]);
+
+        $this->actingAs($employee->user)->get(route('employee.leave.eligibility.show', $request))
+            ->assertOk()
+            ->assertSee('Miscarriage or Emergency Termination of Pregnancy')
+            ->assertSee('Expected Childbirth')
+            ->assertDontSee("Spouse's Expected or Actual Delivery");
+
+        $this->put(route('employee.leave.eligibility.update', $request), [
+            'event_category' => 'miscarriage_or_emergency_termination', 'actual_event_date' => '2026-11-20',
+            'additional_information' => 'Updated information preserving the previously selected event category.', 'employee_declaration' => 1,
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $this->assertSame('miscarriage_or_emergency_termination', $request->fresh()->event_category);
+    }
+
+    public function test_hr_review_category_stays_available_only_for_an_existing_authorized_record(): void
+    {
+        $employee = Employee::factory()->create(['sex' => 'female']);
+        $maternity = LeaveType::factory()->create(['code' => 'MATERNITY', 'name' => 'Maternity Leave', 'affects_balance' => true]);
+
+        $this->actingAs($employee->user)->post(route('employee.leave.eligibility.store'), [
+            'leave_type_id' => $maternity->id, 'event_category' => 'other_for_hr_review', 'actual_event_date' => '2026-11-20',
+            'additional_information' => 'Unsupported exceptional circumstance that must be authorized by HR first.', 'employee_declaration' => 1,
+        ])->assertSessionHasErrors(['event_category' => 'The selected event category is not applicable to this leave type.']);
+        $this->assertDatabaseCount('special_leave_eligibility_requests', 0);
+
+        $request = SpecialLeaveEligibilityRequest::factory()->create([
+            'employee_id' => $employee->id, 'leave_type_id' => $maternity->id,
+            'event_category' => 'other_for_hr_review', 'actual_event_date' => '2026-11-21',
+            'status' => 'additional_information_required',
+        ]);
+
+        $this->actingAs($employee->user)->get(route('employee.leave.eligibility.show', $request))
+            ->assertOk()->assertSee('Other circumstance for HR review');
+        $this->put(route('employee.leave.eligibility.update', $request), [
+            'event_category' => 'other_for_hr_review', 'actual_event_date' => '2026-11-21',
+            'additional_information' => 'Resubmitted authorized exception information for HR eligibility review.', 'employee_declaration' => 1,
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $this->assertSame('other_for_hr_review', $request->fresh()->event_category);
+        $this->assertSame('pending_hr_review', $request->fresh()->status);
     }
 }

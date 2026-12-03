@@ -41,6 +41,7 @@ class AttendanceLocationEvidence
                 'employee' => $employeePoint,
                 'branch' => $branchPoint,
                 'radius' => $radius,
+                'branchId' => is_numeric($branch['branch_id'] ?? null) ? (int) $branch['branch_id'] : null,
                 'branchName' => $this->text($branch['branch_name'] ?? null),
                 'employeeName' => $employeeName,
                 'action' => ucwords(str_replace('_', ' ', $event->event_type)),
@@ -52,6 +53,7 @@ class AttendanceLocationEvidence
                 'maxZoom' => config('maps.max_zoom'),
             ],
             'details' => [
+                'Attendance branch' => $this->text($branch['branch_name'] ?? null),
                 'Original geofence result' => str_replace('_', ' ', $event->geofence_status),
                 'Distance from branch (recorded)' => $distance !== null && $distance >= 0 ? $distance.' metres' : 'Not available',
                 'Allowed radius (recorded)' => $radius !== null ? $radius.' metres' : 'Historical geofence radius unavailable',
@@ -100,6 +102,9 @@ class AttendanceLocationEvidence
         $branchMap = $source ? $entries[$source]['evidence']['map'] : null;
         $geometry = fn (?array $map): array => [$map['branch'] ?? null, $map['radius'] ?? null];
         $different = count($available) === 2 && $geometry($entries['time_in']['evidence']['map']) !== $geometry($entries['time_out']['evidence']['map']);
+        $inBranchId = $entries['time_in']['event']?->branch_id;
+        $outBranchId = $entries['time_out']['event']?->branch_id;
+        $crossBranch = $inBranchId !== null && $outBranchId !== null && (int) $inBranchId !== (int) $outBranchId;
         $selectedIds = array_map(fn (array $entry): int => $entry['event']->id, $available);
 
         return [
@@ -111,6 +116,7 @@ class AttendanceLocationEvidence
                 'radius' => $branchMap['radius'] ?? null,
                 'branchName' => $branchMap['branchName'] ?? 'Not available',
                 'branchSource' => $source ? ucwords(str_replace('_', ' ', $source)) : null,
+                'crossBranch' => $crossBranch,
                 'events' => array_values(array_map(fn (array $entry, string $type): array => ['type' => $type, ...$entry['evidence']['map']], $available, array_keys($available))),
                 'tileUrl' => config('maps.tile_url'),
                 'attribution' => config('maps.tile_attribution'),
@@ -118,6 +124,7 @@ class AttendanceLocationEvidence
             ],
             'branchSource' => $source,
             'differentSnapshots' => $different,
+            'crossBranch' => $crossBranch,
         ];
     }
 

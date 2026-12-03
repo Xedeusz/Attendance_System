@@ -137,7 +137,61 @@ export default function registerAttendanceLocationMap(Alpine) {
                             }).addTo(geometry);
                         }
                     }
+                    const branchKeys = new Set(
+                        validPoint(config.branch)
+                            ? [config.branch.join(",") + "|" + config.radius]
+                            : [],
+                    );
                     for (const event of config.events) {
+                        if (
+                            validPoint(event.branch) &&
+                            typeof event.radius === "number" &&
+                            event.radius > 0 &&
+                            !branchKeys.has(
+                                event.branch.join(",") + "|" + event.radius,
+                            )
+                        ) {
+                            branchKeys.add(
+                                event.branch.join(",") + "|" + event.radius,
+                            );
+                            const otherBranch = L.marker(event.branch, {
+                                icon: L.divIcon(branchIcon),
+                                draggable: false,
+                                title:
+                                    event.branchName +
+                                    " — " +
+                                    event.action +
+                                    " location",
+                                alt:
+                                    event.branchName +
+                                    " branch location (" +
+                                    event.action +
+                                    ")",
+                                zIndexOffset: 100,
+                            })
+                                .bindPopup(
+                                    popup(event.branchName, [
+                                        event.action +
+                                            " branch location (recorded)",
+                                        "Coordinates: " +
+                                            event.branch.join(", "),
+                                        "Recorded radius: " +
+                                            event.radius +
+                                            " metres",
+                                    ]),
+                                )
+                                .addTo(geometry);
+                            if (!markers.has("branch"))
+                                markers.set("branch", otherBranch);
+                            L.circle(event.branch, {
+                                radius: event.radius,
+                                color: "#2F1B72",
+                                fillColor: "#2F1B72",
+                                fillOpacity: 0.08,
+                                weight: 2,
+                                interactive: false,
+                            }).addTo(geometry);
+                        }
                         if (!validPoint(event.employee)) continue;
                         const timeOut = event.type === "time_out";
                         const eventMarker = L.marker(event.employee, {
@@ -153,7 +207,10 @@ export default function registerAttendanceLocationMap(Alpine) {
                         })
                             .bindPopup(
                                 popup(event.employeeName, [
-                                    event.action,
+                                    event.action +
+                                        (event.branchName
+                                            ? " · " + event.branchName
+                                            : ""),
                                     "Reported coordinates: " +
                                         event.employee.join(", "),
                                     "Reported GPS accuracy: " +

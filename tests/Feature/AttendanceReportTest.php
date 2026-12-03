@@ -77,15 +77,15 @@ class AttendanceReportTest extends TestCase
             ->assertDownload('LIMCOMA_Attendance_Report_2026-11-01_to_2026-11-30.csv')
             ->assertHeader('Content-Type', 'text/csv; charset=UTF-8');
         [$headers, $rows] = $this->parseCsv($response->streamedContent());
-        $this->assertSame(['Date', 'Employee ID', 'Employee Name', 'Branch', 'Department', 'Schedule', 'Time In', 'Time Out',
-            'Work Hours (Minutes)', 'Late (Minutes)', 'Undertime (Minutes)', 'Attendance Status', 'Leave Status'], $headers);
+        $this->assertSame(['Date', 'Employee ID', 'Employee Name', 'Branch', 'Time In Branch', 'Time Out Branch', 'Cross-Branch Attendance',
+            'Department', 'Schedule', 'Time In', 'Time Out', 'Work Hours (Minutes)', 'Late (Minutes)', 'Undertime (Minutes)', 'Attendance Status', 'Leave Status'], $headers);
         $this->assertCount(30, $rows);
         $this->assertSame(12, collect($rows)->where('Attendance Status', 'Absent')->count());
         $this->assertSame($summary['Total Work Hours'], collect($rows)->sum(fn (array $row): int => (int) $row['Work Hours (Minutes)']));
         $this->assertSame("'@E-001", $rows[1]['Employee ID']);
         $this->assertSame("'=Élodie Employee", $rows[1]['Employee Name']);
         $this->assertSame("'+Main, \"HQ\"", $rows[1]['Branch']);
-        $this->assertSame(['375', '15', '30'], array_slice(array_values($rows[1]), 8, 3));
+        $this->assertSame(['375', '15', '30'], array_slice(array_values($rows[1]), 11, 3));
         $this->assertSame('Present; Incomplete attendance', $rows[3]['Attendance Status']);
         $this->assertSame('', $rows[3]['Work Hours (Minutes)']);
 

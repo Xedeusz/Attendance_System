@@ -205,6 +205,112 @@ class LeaveBalanceService
         return $balance;
     }
 
+    public function annualReference(int $year): string
+    {
+        return 'annual-'.$year;
+    }
+
+    /**
+     * Effective annual (non event-based) policies for a policy year, one policy per leave type.
+     *
+     * @return Collection<int, LeavePolicy>
+     */
+    public function annualPolicies(int $year): Collection
+    {
+        $from = sprintf('%d-01-01', $year);
+        $until = sprintf('%d-12-31', $year);
+
+        return LeavePolicy::query()
+            ->with('type')
+            ->where('allocation_basis', 'annual')
+            ->where('is_active', true)
+            ->whereDate('effective_from', '<=', $until)
+            ->where(fn ($query) => $query->whereNull('effective_until')->orWhereDate('effective_until', '>=', $from))
+            ->orderBy('leave_type_id')
+            ->orderByDesc('effective_from')
+            ->get()
+            ->unique('leave_type_id')
+            ->filter(fn (LeavePolicy $policy): bool => $policy->type !== null && $policy->type->affects_balance && $policy->type->is_active)
+            ->values();
+    }
+
+    /**
+     * Days granted for one annual policy, applying the configured proration and carry-over rules.
+     */
+    public function annualAllocationDays(Employee $employee, LeavePolicy $policy, int $year): float
+    {
+        $days = (float) $policy->default_days;
+        if ($policy->proration_rule === 'monthly' && $employee->date_hired?->year === $year) {
+            $remainingMonths = 13 - $employee->date_hired->month;
+            $days = round(($days * $remainingMonths / 12) * 2) / 2;
+        }
+        if ($policy->carryover_limit !== null && (float) $policy->carryover_limit > 0) {
+            $previous = (float) EmployeeLeaveBalance::query()
+                ->where('employee_id', $employee->id)
+                ->where('leave_type_id', $policy->leave_type_id)
+                ->where('policy_period', (string) ($year - 1))
+                ->value('available_days');
+            $days += min($previous, (float) $policy->carryover_limit);
+        }
+
+        return round($days, 2);
+    }
+
+    /**
+     * Allocate the effective annual policies for one employee and policy year.
+     *
+     * Idempotent: the entitlement key already prevents a second grant, and a balance that
+     * already exists without its annual entitlement is treated as a legacy projection and
+     * reported for HR review instead of being credited on top of it. Event-based types
+     * (Maternity, Paternity) are never allocated here; they keep their verification workflow.
+     *
+     * @return array{allocated:int,skipped:int,review:int}
+     */
+    public function allocateAnnual(Employee $employee, User $actor, int $year, bool $apply = true): array
+    {
+        $result = ['allocated' => 0, 'skipped' => 0, 'review' => 0];
+        $reference = $this->annualReference($year);
+        $periodStart = sprintf('%d-01-01', $year);
+        $periodEnd = sprintf('%d-12-31', $year);
+
+        foreach ($this->annualPolicies($year) as $policy) {
+            $key = 'entitlement:'.$employee->id.':'.$policy->leave_type_id.':'.$reference;
+            if (LeaveEntitlement::where('idempotency_key', $key)->exists()) {
+                $result['skipped']++;
+
+                continue;
+            }
+
+            $hasLegacyBalance = EmployeeLeaveBalance::query()
+                ->where('employee_id', $employee->id)
+                ->where('leave_type_id', $policy->leave_type_id)
+                ->where('policy_period', (string) $year)
+                ->exists();
+            if ($hasLegacyBalance) {
+                $result['review']++;
+
+                continue;
+            }
+
+            if (! $apply) {
+                $result['allocated']++;
+
+                continue;
+            }
+
+            $this->grant($actor, $employee, $policy, [
+                'source' => 'annual_allocation',
+                'reference' => $reference,
+                'period_start' => $periodStart,
+                'period_end' => $periodEnd,
+                'days' => $this->annualAllocationDays($employee, $policy, $year),
+            ]);
+            $result['allocated']++;
+        }
+
+        return $result;
+    }
+
     /** @param array{source:string,reference:string,period_start:CarbonInterface|string,period_end:CarbonInterface|string,days:float,event_date?:string|null,event_variant?:string|null,eligibility_status?:string,verification_notes?:string|null} $grant */
     public function grant(User $actor, Employee $employee, LeavePolicy $policy, array $grant): LeaveEntitlement
     {

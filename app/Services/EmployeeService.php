@@ -14,9 +14,9 @@ use Illuminate\Validation\ValidationException;
 
 class EmployeeService
 {
-    public function __construct(private Administration $administration, private InvitationService $invitations, private AuditService $audit, private AccountService $accounts) {}
+    public function __construct(private Administration $administration, private InvitationService $invitations, private AuditService $audit, private AccountService $accounts, private LeaveBalanceService $balances) {}
 
-    /** @return array{employee: Employee, issued: ?array} */
+    /** @return array{employee: Employee, issued: ?array, allocations: array{allocated:int,skipped:int,review:int}} */
     public function save(array $data, ?Employee $employee = null): array
     {
         return $this->administration->run(function () use ($data, $employee) {
@@ -63,6 +63,18 @@ class EmployeeService
                 $this->accounts->deactivate($user);
             }
             $this->audit->record($new ? 'employee.created' : 'employee.updated', $employee, ['changed_fields' => $changed]);
+            $allocations = ['allocated' => 0, 'skipped' => 0, 'review' => 0];
+            if ($new && $employee->employment_status === 'active') {
+                // Initial annual credits belong to the same transaction as the profile and the
+                // assignment, so a failure cannot leave an employee without their entitlements.
+                $allocations = $this->balances->allocateAnnual($employee, auth()->user(), (int) now(config('attendance.timezone'))->format('Y'));
+                if ($allocations['allocated'] > 0) {
+                    $this->audit->record('employee.leave_credits_allocated', $employee, [
+                        'policy_period' => (string) now(config('attendance.timezone'))->format('Y'),
+                        'entitlements_created' => $allocations['allocated'],
+                    ]);
+                }
+            }
             if (! $new && in_array('sex', $changed, true)) {
                 $conflictingRequestIds = SpecialLeaveEligibilityRequest::query()
                     ->whereBelongsTo($employee)
@@ -84,7 +96,7 @@ class EmployeeService
                 app(LeaveService::class)->refreshRouting($employee->id);
             }
 
-            return compact('employee', 'issued');
+            return compact('employee', 'issued', 'allocations');
         });
     }
 }

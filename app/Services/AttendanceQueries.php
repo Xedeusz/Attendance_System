@@ -80,7 +80,7 @@ class AttendanceQueries
 
     public function records(Request $request, ?int $employeeId = null): Builder
     {
-        $data = $request->validate(['from' => ['nullable', 'date_format:Y-m-d'], 'to' => ['nullable', 'date_format:Y-m-d', ...($request->filled('from') ? ['after_or_equal:from'] : [])], 'q' => $employeeId === null ? ['nullable', 'string', 'max:100'] : ['prohibited'], 'branch_id' => $employeeId === null ? ['nullable', 'integer', 'exists:branches,id'] : ['prohibited'], 'employee_id' => $employeeId === null ? ['nullable', 'integer', 'exists:employees,id'] : ['prohibited'], 'session_status' => ['nullable', Rule::in(['open', 'pending', 'completed', 'cancelled'])], 'verification_status' => ['nullable', Rule::in(['location_validated', 'pending_review', 'exception_approved', 'rejected'])], 'sort' => ['nullable', Rule::in(['work_date', 'created_at', 'time_in_at'])], 'direction' => ['nullable', Rule::in(['asc', 'desc'])]]);
+        $data = $request->validate(['from' => ['nullable', 'date_format:Y-m-d'], 'to' => ['nullable', 'date_format:Y-m-d', ...($request->filled('from') ? ['after_or_equal:from'] : [])], 'q' => $employeeId === null ? ['nullable', 'string', 'max:100'] : ['prohibited'], 'branch_id' => $employeeId === null ? ['nullable', 'integer', 'exists:branches,id'] : ['prohibited'], 'location_branch_id' => $employeeId === null ? ['nullable', 'integer', 'exists:branches,id'] : ['prohibited'], 'employee_id' => $employeeId === null ? ['nullable', 'integer', 'exists:employees,id'] : ['prohibited'], 'session_status' => ['nullable', Rule::in(['open', 'pending', 'completed', 'cancelled'])], 'verification_status' => ['nullable', Rule::in(['location_validated', 'pending_review', 'exception_approved', 'rejected'])], 'sort' => ['nullable', Rule::in(['work_date', 'created_at', 'time_in_at'])], 'direction' => ['nullable', Rule::in(['asc', 'desc'])]]);
 
         $policyFilters = $employeeId === null ? $request->validate([
             'department_id' => ['nullable', 'integer', 'exists:departments,id'],
@@ -89,7 +89,7 @@ class AttendanceQueries
             'computed' => ['nullable', Rule::in(['late', 'undertime', 'incomplete'])],
         ]) : [];
 
-        return AttendanceRecord::with(['employee.user.employee', 'employee.department', 'branch', 'computation'])
+        return AttendanceRecord::with(['employee.user.employee', 'employee.department', 'branch', 'timeInBranch', 'timeOutBranch', 'computation'])
             ->when($policyFilters['department_id'] ?? null, fn (Builder $query, $department) => $query->whereRelation('employee', 'department_id', $department))
             ->when($policyFilters['work_schedule_id'] ?? null, fn (Builder $query, $schedule) => $query->whereRelation('computation', 'work_schedule_id', $schedule))
             ->when($policyFilters['holiday_type'] ?? null, fn (Builder $query, $type) => $query->whereHas('computation', fn (Builder $calculation) => $calculation->whereJsonContains('holiday_types', $type)))
@@ -101,6 +101,7 @@ class AttendanceQueries
             ->when($employeeId !== null, fn ($query) => $query->where('employee_id', $employeeId))
             ->when($employeeId === null && ! empty($data['employee_id']), fn ($query) => $query->where('employee_id', $data['employee_id']))
             ->when($employeeId === null && ! empty($data['branch_id']), fn ($query) => $query->where('branch_id', $data['branch_id']))
+            ->when($employeeId === null && ! empty($data['location_branch_id']), fn ($query) => $query->where(fn ($location) => $location->where('time_in_branch_id', $data['location_branch_id'])->orWhere('time_out_branch_id', $data['location_branch_id'])))
             ->when($employeeId === null && ! empty($data['q']), fn ($query) => $query->whereHas('employee', fn ($employee) => $employee->where(fn ($search) => $search->where('employee_number', 'like', '%'.$data['q'].'%')->orWhere('first_name', 'like', '%'.$data['q'].'%')->orWhere('last_name', 'like', '%'.$data['q'].'%'))))
             ->when($data['from'] ?? null, fn ($query, $date) => $query->where('work_date', '>=', $date))
             ->when($data['to'] ?? null, fn ($query, $date) => $query->where('work_date', '<', Carbon::parse($date)->addDay()->toDateString()))

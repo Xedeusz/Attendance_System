@@ -18,7 +18,7 @@ use Illuminate\Validation\ValidationException;
 
 class SpecialLeaveEligibilityService
 {
-    public function __construct(private LeaveBalanceService $balances, private AuditService $audit, private WorkflowNotices $notices, private LeaveTypeVisibilityService $visibility) {}
+    public function __construct(private LeaveBalanceService $balances, private AuditService $audit, private WorkflowNotices $notices, private LeaveTypeVisibilityService $visibility, private SpecialLeaveEventCategoryService $eventCategories) {}
 
     public function submit(User $actor, array $data, array $documents): SpecialLeaveEligibilityRequest
     {
@@ -30,12 +30,7 @@ class SpecialLeaveEligibilityService
                 'leave_type_id' => 'This leave type is not available for your current eligibility record. Please contact HR for verification.',
             ]);
         }
-        $categoryIsValid = $type->code === 'PATERNITY'
-            ? in_array($data['event_category'], ['paternity_qualifying_event', 'other_for_hr_review'], true)
-            : $data['event_category'] !== 'paternity_qualifying_event';
-        if (! $categoryIsValid) {
-            throw ValidationException::withMessages(['event_category' => 'Choose an event category that matches the selected special leave type.']);
-        }
+        $this->eventCategories->assertApplicableTo($type, $data['event_category']);
         $eventDate = $data['actual_event_date'] ?? $data['expected_event_date'];
         $duplicate = SpecialLeaveEligibilityRequest::query()->whereBelongsTo($employee)->whereBelongsTo($type, 'type')
             ->where(fn ($query) => $query->whereDate('actual_event_date', $eventDate)->orWhereDate('expected_event_date', $eventDate))
@@ -67,12 +62,11 @@ class SpecialLeaveEligibilityService
         return DB::transaction(function () use ($actor, $target, $data, $documents): SpecialLeaveEligibilityRequest {
             $request = SpecialLeaveEligibilityRequest::whereKey($target->id)->lockForUpdate()->firstOrFail();
             abort_unless($actor->can('update', $request), 403);
-            $categoryIsValid = $request->type->code === 'PATERNITY'
-                ? in_array($data['event_category'], ['paternity_qualifying_event', 'other_for_hr_review'], true)
-                : $data['event_category'] !== 'paternity_qualifying_event';
-            if (! $categoryIsValid) {
-                throw ValidationException::withMessages(['event_category' => 'Choose an event category that matches the selected special leave type.']);
-            }
+            $this->eventCategories->assertApplicableTo(
+                $request->type,
+                $data['event_category'],
+                $request->event_category === SpecialLeaveEventCategoryService::HR_REVIEW_CATEGORY,
+            );
             $previous = $request->status;
             $request->update(['event_category' => $data['event_category'], 'expected_event_date' => $data['expected_event_date'] ?? null, 'actual_event_date' => $data['actual_event_date'] ?? null, 'additional_information' => $data['additional_information'], 'status' => 'pending_hr_review', 'submitted_at' => now(), 'last_resubmitted_at' => now(), 'employee_declaration' => true]);
             $this->storeDocuments($request, $actor, $documents);

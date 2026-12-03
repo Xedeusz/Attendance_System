@@ -6,6 +6,7 @@ use App\Models\AttendanceCorrectionRequest;
 use App\Models\AttendanceHoliday;
 use App\Models\AttendanceRecord;
 use App\Models\Branch;
+use App\Models\EmployeeLeaveBalance;
 use App\Models\HolidayImport;
 use App\Models\LeaveRequest;
 use App\Models\LeaveType;
@@ -400,6 +401,7 @@ class AttendancePolicyTest extends TestCase
         $supervisor = User::factory()->create(['role_id' => Role::SUPERVISOR, 'supervisor_department_id' => $employee->department_id]);
         SupervisorAssignment::factory()->create(['employee_id' => $employee->id, 'supervisor_user_id' => $supervisor->id]);
         $type = LeaveType::factory()->create(['affects_balance' => true, 'duration_policy' => 'exclude_nonworking_holidays']);
+        EmployeeLeaveBalance::factory()->create(['employee_id' => $employee->id, 'leave_type_id' => $type->id, 'policy_period' => '2026', 'available_days' => 5]);
         $holiday = AttendanceHoliday::factory()->create(['holiday_date' => '2026-11-20', 'type' => 'regular']);
         $this->actingAs($employee->user)->post(route('employee.leave.store'), [
             'start_date' => '2026-11-19', 'end_date' => '2026-11-20', 'leave_type_id' => $type->id,

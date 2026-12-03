@@ -27,6 +27,17 @@
 </section>
 
 @php($day = app(\App\Services\AttendanceLocationEvidence::class)->day($record))
+@if($day['crossBranch'])
+<section class="card mb-6" aria-label="Cross-branch attendance">
+    <div class="card-body">
+        <div class="flex flex-wrap items-center gap-3">
+            <x-badge tone="blue">Cross-Branch Attendance</x-badge>
+            <span class="small font-semibold">{{ $day['entries']['time_in']['evidence']['map']['branchName'] ?? 'Not recorded' }} → {{ $day['entries']['time_out']['evidence']['map']['branchName'] ?? 'Not recorded' }}</span>
+        </div>
+        <p class="small muted mt-2">Time In and Time Out each passed their own branch geofence validation. The employee's assigned branch remains {{ $record->branch->branch_name }} and the working schedule is unchanged.</p>
+    </div>
+</section>
+@endif
 <div class="stack" data-attendance-record>
 <div class="attendance-photo-comparison">@foreach($day['entries'] as $type => $entry)<x-attendance-evidence-photo :entry="$entry" :title="ucwords(str_replace('_', ' ', $type))" />@endforeach</div>
 <div class="attendance-location-comparison">
@@ -35,7 +46,7 @@
 </div>
 <section class="card min-w-0 attendance-branch-details"><div class="card-heading"><h2>Branch &amp; geofence</h2></div><div class="card-body space-y-4">
 <dl class="attendance-location-details event-details">
-@foreach(['Recorded branch' => $day['map']['branchName'], 'Branch coordinates' => $day['map']['branch'] ? implode(', ', $day['map']['branch']) : 'Historical branch coordinates are unavailable.', 'Allowed radius (recorded)' => $day['map']['radius'] !== null ? $day['map']['radius'].' metres' : 'Historical geofence radius unavailable', 'Branch geometry shown' => $day['map']['branchSource'] ? $day['map']['branchSource'].' snapshot' : 'Not available', 'Attendance date' => $record->work_date->format('M j, Y')] as $label => $value)<div><dt>{{ $label }}</dt><dd>{{ $value }}</dd></div>@endforeach
+@foreach(['Time In branch (recorded)' => $day['entries']['time_in']['evidence']['map']['branchName'] ?? 'Not recorded', 'Time Out branch (recorded)' => $day['entries']['time_out']['evidence']['map']['branchName'] ?? 'Not recorded', 'Map branch geometry' => $day['map']['branchName'], 'Branch coordinates' => $day['map']['branch'] ? implode(', ', $day['map']['branch']) : 'Historical branch coordinates are unavailable.', 'Allowed radius (recorded)' => $day['map']['radius'] !== null ? $day['map']['radius'].' metres' : 'Historical geofence radius unavailable', 'Branch geometry shown' => $day['map']['branchSource'] ? $day['map']['branchSource'].' snapshot' : 'Not available', 'Attendance date' => $record->work_date->format('M j, Y')] as $label => $value)<div><dt>{{ $label }}</dt><dd>{{ $value }}</dd></div>@endforeach
 </dl><div class="flex flex-wrap gap-2"><x-state :value="$record->session_status" /><x-state :value="$record->verification_status" /><x-state :value="$record->review_status" /></div>
 @if($day['differentSnapshots'])<p class="small text-amber-800">Time In and Time Out have different recorded geofence settings. The circle uses the {{ $day['map']['branchSource'] }} snapshot. Each event's original radius, coordinates and result remain in its details.</p>@endif
 </div></section>
