@@ -1,0 +1,17 @@
+[Unit]
+Description=Create an encrypted off-host LIMCOMA Attendance backup
+After=network-online.target mysql.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=attendance-backup
+Group=attendance
+EnvironmentFile=/etc/limcoma-attendance/backup.env
+ExecStart=/srv/limcoma-attendance/current/deploy/scripts/backup.sh
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/srv/limcoma-attendance/shared
+ReadWritePaths=/var/lib/limcoma-attendance-backup
+NoNewPrivileges=true

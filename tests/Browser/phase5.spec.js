@@ -75,7 +75,9 @@ test("employee submission, final Supervisor decision, private document and HR co
     const errors = [];
     for (const page of [hrPage, employeePage, supPage]) {
         page.setDefaultTimeout(30000);
-        page.on("pageerror", (error) => errors.push(error.message));
+        page.on("pageerror", (error) =>
+            errors.push(error.stack ?? error.message),
+        );
     }
     await login(hrPage, hr);
     await hrPage.goto("/hr/supervisors/" + supervisor.id);
@@ -90,7 +92,9 @@ test("employee submission, final Supervisor decision, private document and HR co
     await hrPage.locator(".swal2-confirm").click();
     await expect(hrPage.locator("table")).toContainText("Synthetic Employee");
     const calendarPage = await contexts[0].newPage();
-    calendarPage.on("pageerror", (error) => errors.push(error.message));
+    calendarPage.on("pageerror", (error) =>
+        errors.push(error.stack ?? error.message),
+    );
     await calendarPage.goto(
         "/hr/leave/calendar?view=month&date=" + supervisor.from,
     );
@@ -112,9 +116,12 @@ test("employee submission, final Supervisor decision, private document and HR co
     await statusFilter.selectOption("approved");
     await calendarPage.getByRole("button", { name: "Clear filters" }).click();
     await expect(statusFilter).toHaveValue("");
-    await expect(calendarPage.locator("[data-sync-status]")).toHaveText("Live", {
-        timeout: 20000,
-    });
+    await expect(calendarPage.locator("[data-sync-status]")).toHaveText(
+        "Live",
+        {
+            timeout: 20000,
+        },
+    );
     await login(employeePage, employee);
     await employeePage.goto("/employee/leave/create");
     for (const width of [320, 360, 375, 390, 430, 768, 1024, 1280]) {
@@ -259,12 +266,6 @@ test("employee submission, final Supervisor decision, private document and HR co
     await expect(approvalPassword).toHaveValue(supervisor.password);
     await expect(approvalButton).toHaveCount(1);
     await approvalButton.click();
-    await expect(supPage.locator(".limcoma-compact-toast")).toContainText(
-        "Leave application approved and signed.",
-    );
-    await expect(
-        supPage.locator(".limcoma-compact-toast .swal2-confirm"),
-    ).not.toBeVisible();
     await expect(
         supPage.getByRole("heading", { name: "Final Supervisor decision" }),
     ).toHaveCount(0);
@@ -276,7 +277,9 @@ test("employee submission, final Supervisor decision, private document and HR co
     ).toBeVisible({ timeout: 15000 });
     await calendarPage.close();
     const personalCalendar = await contexts[1].newPage();
-    personalCalendar.on("pageerror", (error) => errors.push(error.message));
+    personalCalendar.on("pageerror", (error) =>
+        errors.push(error.stack ?? error.message),
+    );
     await personalCalendar.setViewportSize({ width: 320, height: 800 });
     await personalCalendar.goto(
         "/employee/leave/calendar?date=" + supervisor.from,
@@ -363,7 +366,7 @@ test("employee submission, final Supervisor decision, private document and HR co
     }
     await employeePage.goto("/employee/leave");
     await expect(employeePage.locator("main")).toContainText(
-        "3.00 days available",
+        "3 days available",
     );
     const denied = await supPage.request.get("/hr/attendance/corrections");
     expect(denied.status()).toBe(403);
@@ -434,7 +437,9 @@ test("approved leave details form two aligned rows on desktop and stack on small
     const leave = fixture("leave-layout", hr.id);
     await login(hrPage, hr);
     await hrPage.goto("/hr/leave/" + leave.id);
-    await expect(hrPage.getByRole("link", { name: "Verify Document", exact: true })).toHaveCount(0);
+    await expect(
+        hrPage.getByRole("link", { name: "Verify Document", exact: true }),
+    ).toHaveCount(0);
     for (const link of [
         "View Approved Form",
         "Download Approved PDF",

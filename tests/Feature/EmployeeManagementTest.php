@@ -88,6 +88,7 @@ class EmployeeManagementTest extends TestCase
 
     public function test_audit_failure_rolls_back_user_employee_assignment_and_invitation(): void
     {
+        $this->configureAnnualLeavePolicies();
         $this->actingAs($this->hr());
         $data = $this->employeeData();
         Mail::fake();
@@ -103,6 +104,7 @@ class EmployeeManagementTest extends TestCase
 
     public function test_delivery_failure_retains_pending_account_without_false_success(): void
     {
+        $this->configureAnnualLeavePolicies();
         $this->actingAs($this->hr());
         $data = $this->employeeData();
         config(['mail.default' => 'smtp', 'mail.mailers.smtp.transport' => 'array']);

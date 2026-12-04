@@ -1,0 +1,15 @@
+[Unit]
+Description=Check the LIMCOMA Attendance public health endpoint
+After=network-online.target cloudflared.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/limcoma-attendance/health.env
+ExecStart=/srv/limcoma-attendance/current/deploy/scripts/health-check.sh
+User=attendance-monitor
+Group=attendance
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+NoNewPrivileges=true

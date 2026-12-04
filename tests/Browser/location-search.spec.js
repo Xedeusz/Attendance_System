@@ -31,7 +31,7 @@ async function login(page, user) {
     await expect(page.locator(".brand-name")).toContainText("LIMCOMA");
     await expect(
         page.getByRole("button", { name: "Sign in", exact: true }),
-    ).toHaveCSS("background-color", "rgb(47, 27, 114)");
+    ).toHaveCSS("background-color", "rgb(8, 124, 104)");
     await page.getByLabel("Email address").fill(user.email);
     await page.getByLabel("Password", { exact: true }).fill(user.password);
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
@@ -45,11 +45,11 @@ test("LIMCOMA theme and key-free Photon search preserve HR and employee workflow
     await login(page, hr);
     await expect(page.locator(".sidebar")).toHaveCSS(
         "background-color",
-        "rgb(47, 27, 114)",
+        "rgb(36, 20, 84)",
     );
     await expect(page.locator(".nav-link.active")).toHaveCSS(
         "background-color",
-        "rgb(16, 171, 140)",
+        "rgb(231, 247, 242)",
     );
     await page.goto("/hr/branches/create");
     const searchInput = page.getByLabel("Search Location", { exact: true });
@@ -76,7 +76,7 @@ test("LIMCOMA theme and key-free Photon search preserve HR and employee workflow
     await login(employeePage, employee);
     await expect(employeePage.locator(".sidebar")).toHaveCSS(
         "background-color",
-        "rgb(47, 27, 114)",
+        "rgb(36, 20, 84)",
     );
     expect(
         (
@@ -148,6 +148,14 @@ test("search result selection, errors, radius preservation, save and edit work w
     await query.press("Enter");
     const results = page.getByRole("list", { name: "Location search results" });
     await expect(results.getByRole("button")).toHaveCount(2);
+    await expect(
+        page
+            .getByRole("region", {
+                name: "Branch location map",
+                exact: true,
+            })
+            .locator(".leaflet-control-container"),
+    ).toHaveCount(1);
     await expect(page.locator(".leaflet-marker-icon")).toHaveCount(0);
     await expect(results.locator("img")).toHaveCount(0);
     await results.getByRole("button").first().click();
@@ -191,13 +199,21 @@ test("search result selection, errors, radius preservation, save and edit work w
         .click();
     await expect(page).toHaveURL(/\/hr\/branches\/\d+$/);
     await page.getByRole("link", { name: "Edit branch", exact: true }).click();
+    await expect(
+        page
+            .getByRole("region", {
+                name: "Branch location map",
+                exact: true,
+            })
+            .locator(".leaflet-control-container"),
+    ).toHaveCount(1);
     await expect(radius).toHaveValue("70");
     await query.fill("Gen. Luna Street, Lipa City");
     await search.click();
     await results.getByRole("button").nth(1).click();
-    await expect(page.getByLabel("Latitude", { exact: true })).toHaveValue(
-        "13.9484000",
-    );
+    expect(
+        Number(await page.getByLabel("Latitude", { exact: true }).inputValue()),
+    ).toBeCloseTo(13.9484, 7);
     await expect(radius).toHaveValue("70");
     await expect(
         page.getByLabel("Street address", { exact: true }),
@@ -206,9 +222,9 @@ test("search result selection, errors, radius preservation, save and edit work w
         .getByRole("button", { name: "Save branch", exact: true })
         .click();
     await page.getByRole("link", { name: "Edit branch", exact: true }).click();
-    await expect(page.getByLabel("Latitude", { exact: true })).toHaveValue(
-        "13.9484000",
-    );
+    expect(
+        Number(await page.getByLabel("Latitude", { exact: true }).inputValue()),
+    ).toBeCloseTo(13.9484, 7);
     await page.setViewportSize({ width: 390, height: 844 });
     expect(
         await page.evaluate(

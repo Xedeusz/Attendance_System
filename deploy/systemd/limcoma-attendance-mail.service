@@ -1,0 +1,23 @@
+[Unit]
+Description=LIMCOMA Attendance mail queue worker
+After=network-online.target mysql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=attendance
+Group=attendance
+WorkingDirectory=/srv/limcoma-attendance/current
+ExecStart=/usr/bin/php artisan queue:work database --queue=mail --sleep=2 --tries=4 --timeout=90 --max-time=3600 --no-interaction
+Restart=always
+RestartSec=5
+TimeoutStopSec=100
+KillSignal=SIGTERM
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/srv/limcoma-attendance/shared/storage /srv/limcoma-attendance/shared/bootstrap-cache
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

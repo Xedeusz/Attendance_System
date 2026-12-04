@@ -59,6 +59,9 @@ test("HR and assigned supervisor profiles show employee avatars independently an
             .locator("input[type=file]")
             .setInputFiles("resources/images/limcoma logo.jpg");
         await owner
+            .getByRole("button", { name: "Use this crop", exact: true })
+            .click();
+        await owner
             .getByRole("button", { name: "Save Photo", exact: true })
             .click();
         await expect(

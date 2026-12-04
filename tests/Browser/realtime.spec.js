@@ -273,7 +273,7 @@ test("leave submission and final supervisor approval synchronize authorized queu
     await expect(owner.locator("main")).toContainText("Approved", {
         timeout: 20000,
     });
-    await expect(owner.locator("main")).toContainText("3.00 days available");
+    await expect(owner.locator("main")).toContainText("3 days available");
     expect(navigations).toBe(0);
     await owner
         .getByRole("button", { name: "Notifications", exact: true })
@@ -348,6 +348,7 @@ test("department edits and employee creation update another HR dashboard from da
     await editor
         .getByLabel("Company-wide department")
         .selectOption(departmentId);
+    await editor.getByLabel("Sex", { exact: true }).selectOption("male");
     const liveRefresh = viewer.waitForResponse(
         (response) =>
             new URL(response.url()).pathname === "/hr/dashboard" &&

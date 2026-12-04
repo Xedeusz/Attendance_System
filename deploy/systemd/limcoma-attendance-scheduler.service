@@ -1,0 +1,15 @@
+[Unit]
+Description=Run the LIMCOMA Attendance Laravel scheduler
+After=mysql.service
+
+[Service]
+Type=oneshot
+User=attendance
+Group=attendance
+WorkingDirectory=/srv/limcoma-attendance/current
+ExecStart=/usr/bin/php artisan schedule:run --no-interaction
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/srv/limcoma-attendance/shared/storage /srv/limcoma-attendance/shared/bootstrap-cache
+NoNewPrivileges=true

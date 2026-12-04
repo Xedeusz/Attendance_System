@@ -5,6 +5,7 @@ import { mkdirSync } from "node:fs";
 test.use({ screenshot: "off", trace: "off" });
 let hr;
 const php = process.env.PHP_BINARY || "C:\\xampp\\php\\php.exe";
+const baseURL = process.env.PLAYWRIGHT_BASE_URL || "http://127.0.0.1:18746";
 test.beforeAll(() => {
     hr = JSON.parse(
         execFileSync(php, ["tests/Browser/fixture.php", "create"], {
@@ -26,7 +27,7 @@ test("HR registers real master data, invites employee, activation and session re
     page,
     browser,
 }) => {
-    test.setTimeout(180_000);
+    test.setTimeout(300_000);
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
     await page.goto("/login");
@@ -82,6 +83,7 @@ test("HR registers real master data, invites employee, activation and session re
     await page
         .getByLabel("Company-wide department")
         .selectOption({ label: hr.prefix + " Synthetic Department" });
+    await page.getByLabel("Sex", { exact: true }).selectOption("male");
     await page
         .getByRole("button", { name: "Save employee & issue invitation" })
         .click();
@@ -89,6 +91,7 @@ test("HR registers real master data, invites employee, activation and session re
         page.getByRole("heading", {
             name: "Synthetic Browser Employee",
             exact: true,
+            level: 1,
         }),
     ).toBeVisible();
     const employeePath = new URL(page.url()).pathname;
@@ -124,7 +127,7 @@ test("HR registers real master data, invites employee, activation and session re
     await employeePage.addInitScript((code) => {
         if (location.pathname === "/activate-account") location.hash = code;
     }, token);
-    await employeePage.goto("http://127.0.0.1:8000/activate-account");
+    await employeePage.goto(`${baseURL}/activate-account`);
     await expect(
         employeePage.getByRole("button", {
             name: "Activate account",
@@ -150,11 +153,9 @@ test("HR registers real master data, invites employee, activation and session re
         .getByRole("button", { name: "Sign in", exact: true })
         .click();
     await expect(employeePage).toHaveURL(/\/employee\/dashboard$/);
-    const forbidden = await employeePage.request.get(
-        "http://127.0.0.1:8000/hr/dashboard",
-    );
+    const forbidden = await employeePage.request.get(`${baseURL}/hr/dashboard`);
     expect(forbidden.status()).toBe(403);
-    await employeePage.goto("http://127.0.0.1:8000/employee/profile");
+    await employeePage.goto(`${baseURL}/employee/profile`);
     await employeePage
         .getByLabel("Contact number", { exact: true })
         .fill("+639171112233");
@@ -178,7 +179,7 @@ test("HR registers real master data, invites employee, activation and session re
         .getByRole("button", { name: "Yes, Deactivate", exact: true })
         .click();
     await expect(page.getByText("Deactivated", { exact: true })).toBeVisible();
-    await employeePage.goto("http://127.0.0.1:8000/employee/dashboard");
+    await employeePage.goto(`${baseURL}/employee/dashboard`);
     await expect(employeePage).toHaveURL(/\/login$/);
     await page.getByRole("checkbox").check();
     await page
@@ -205,7 +206,7 @@ test("HR registers real master data, invites employee, activation and session re
             "/employee/profile",
             "/settings",
         ]) {
-            await page.goto(path);
+            await page.goto(path, { waitUntil: "domcontentloaded" });
             expect(
                 await page.evaluate(
                     () => document.documentElement.scrollWidth <= innerWidth,

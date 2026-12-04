@@ -103,7 +103,40 @@ class AuthenticationFoundationTest extends TestCase
 
     public function test_security_headers_and_no_cache_are_applied(): void
     {
-        $this->get('/login')->assertHeader('X-Content-Type-Options', 'nosniff')->assertHeader('X-Frame-Options', 'DENY')->assertHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+        config([
+            'security.csp.report_only' => true,
+            'security.csp.report_endpoint' => 'https://reports.example.test/csp',
+        ]);
+
+        $response = $this->get('/login')
+            ->assertHeader('X-Content-Type-Options', 'nosniff')
+            ->assertHeader('X-Frame-Options', 'DENY')
+            ->assertHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
+            ->assertHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
+            ->assertHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups')
+            ->assertHeader('Cross-Origin-Resource-Policy', 'same-origin')
+            ->assertHeader('Reporting-Endpoints', 'csp="https://reports.example.test/csp"');
+
+        $policy = $response->headers->get('Content-Security-Policy-Report-Only');
+        $this->assertIsString($policy);
+        $this->assertStringContainsString("script-src 'self' 'report-sample'", $policy);
+        $this->assertStringContainsString("object-src 'none'", $policy);
+        $this->assertStringContainsString("frame-ancestors 'none'", $policy);
+        $this->assertStringContainsString('report-to csp', $policy);
+        $this->assertStringNotContainsString("'unsafe-inline'", $policy);
+        $this->assertStringNotContainsString("'unsafe-eval'", $policy);
+    }
+
+    public function test_hsts_is_staged_only_for_secure_production_requests(): void
+    {
+        config(['security.hsts.enabled' => true, 'security.hsts.max_age' => 300]);
+
+        $this->get('/login')->assertHeaderMissing('Strict-Transport-Security');
+
+        $this->app->instance('env', 'production');
+        $this->withServerVariables(['HTTPS' => 'on'])
+            ->get('/login')
+            ->assertHeader('Strict-Transport-Security', 'max-age=300');
     }
 
     public function test_development_account_command_is_disabled_outside_local(): void

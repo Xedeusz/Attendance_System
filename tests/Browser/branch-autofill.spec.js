@@ -98,6 +98,8 @@ test("Photon selection automatically fills fields, clears stale suggestions and 
     await field("Branch code").fill(code);
     await field("Geofencing Radius (Meters)").fill("40");
     async function choose(label) {
+        await expect(map.locator(".leaflet-control-container")).toHaveCount(1);
+        await expect(search).toBeEnabled();
         await query.fill("Test location");
         await search.click();
         await page

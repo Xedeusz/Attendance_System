@@ -42,6 +42,7 @@ class EssentialEmailTest extends TestCase
 
     public function test_new_employee_setup_is_queued_once_and_uses_the_existing_activation_token(): void
     {
+        $this->configureAnnualLeavePolicies();
         $this->actingAs($this->hr());
         $input = $this->employeeData();
 
@@ -71,6 +72,7 @@ class EssentialEmailTest extends TestCase
 
     public function test_rolled_back_employee_creation_discards_the_email_and_its_job(): void
     {
+        $this->configureAnnualLeavePolicies();
         $this->actingAs($this->hr());
         $input = $this->employeeData();
         Exceptions::fake();
@@ -219,6 +221,7 @@ class EssentialEmailTest extends TestCase
 
     public function test_production_rejects_a_temporary_quick_tunnel(): void
     {
+        $this->configureAnnualLeavePolicies();
         config(['mail.essential.link_base' => 'https://temporary.trycloudflare.com']);
         $this->actingAs($this->hr())->post(route('hr.employees.store'), $this->employeeData())->assertSessionHasNoErrors();
         $delivery = EssentialEmail::sole();
@@ -230,6 +233,7 @@ class EssentialEmailTest extends TestCase
 
     public function test_external_delivery_rejects_a_localhost_setup_link(): void
     {
+        $this->configureAnnualLeavePolicies();
         config(['mail.essential.link_base' => 'https://localhost']);
         $this->actingAs($this->hr())->post(route('hr.employees.store'), $this->employeeData())->assertSessionHasNoErrors();
         $delivery = EssentialEmail::sole();

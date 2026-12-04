@@ -21,6 +21,7 @@ class EmployeeSexLeaveVisibilityTest extends TestCase
     #[TestWith(['female'])]
     public function test_hr_can_create_employee_with_supported_sex(string $sex): void
     {
+        $this->configureAnnualLeavePolicies();
         $this->actingAs($this->hr());
 
         $this->post(route('hr.employees.store'), $this->employeeData(['sex' => $sex]))->assertRedirect()->assertSessionHasNoErrors();
@@ -46,7 +47,7 @@ class EmployeeSexLeaveVisibilityTest extends TestCase
         $this->actingAs($hr);
         $data = $this->employeeData(['sex' => 'female']);
         $employee = $this->registerEmployee($data);
-        $maternity = $this->eventType('MATERNITY', 'Maternity Leave', 105, 'calendar_days');
+        $maternity = LeaveType::where('code', 'MATERNITY')->sole();
         $eligibility = SpecialLeaveEligibilityRequest::factory()->create(['employee_id' => $employee->id, 'leave_type_id' => $maternity->id, 'status' => 'pending_hr_review']);
 
         $unauthorizedEmployee = Employee::factory()->create();

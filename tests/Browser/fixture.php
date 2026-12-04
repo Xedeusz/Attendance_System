@@ -39,6 +39,15 @@ $app->make(Kernel::class)->bootstrap();
 if (! app()->environment('local')) {
     throw new RuntimeException('Browser fixtures are restricted to local development.');
 }
+$databasePath = realpath((string) config('database.connections.sqlite.database'));
+$browserRoot = realpath(dirname(__DIR__, 2).'/.tools/playwright');
+if (getenv('PLAYWRIGHT_ISOLATED') !== '1'
+    || config('database.default') !== 'sqlite'
+    || $databasePath === false
+    || $browserRoot === false
+    || ! str_starts_with($databasePath, $browserRoot.DIRECTORY_SEPARATOR)) {
+    throw new RuntimeException('Browser fixtures require the isolated SQLite database under .tools/playwright.');
+}
 
 if (($argv[1] ?? '') === 'create') {
     $marker = bin2hex(random_bytes(10));

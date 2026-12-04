@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\AccountInvitation;
 use App\Models\Employee;
 use App\Models\EmployeeLeaveBalance;
 use App\Models\LeaveBalanceTransaction;
@@ -63,16 +64,24 @@ class EmployeeLeaveAllocationTest extends TestCase
         $this->assertSame('1.00', $this->balance($employee, 'BIRTHDAY')->available_days);
     }
 
-    public function test_employee_creation_succeeds_without_allocations_when_no_annual_policy_is_configured(): void
+    public function test_active_employee_creation_rolls_back_when_required_annual_policies_are_missing(): void
     {
         $this->assertSame(0, LeaveType::count());
+        $hr = $this->hr();
+        $data = $this->employeeData();
 
-        $this->actingAs($this->hr())
-            ->post(route('hr.employees.store'), $this->employeeData())
-            ->assertRedirect()
-            ->assertSessionHasNoErrors();
+        $this->actingAs($hr)
+            ->from(route('hr.employees.create'))
+            ->post(route('hr.employees.store'), $data)
+            ->assertRedirect(route('hr.employees.create'))
+            ->assertSessionHasErrors([
+                'leave_policy' => 'Employee creation could not be completed because required annual leave policies are missing or invalid: Vacation Leave, Sick Leave, Birthday Leave. Please configure the required leave policies before continuing.',
+            ])
+            ->assertSessionHasInput('employee_number', $data['employee_number']);
 
-        $this->assertDatabaseCount('employees', 1);
+        $this->assertDatabaseCount('employees', 0);
+        $this->assertDatabaseMissing('users', ['email' => $data['work_email']]);
+        $this->assertSame(0, AccountInvitation::count());
         $this->assertSame(0, EmployeeLeaveBalance::count());
         $this->assertSame(0, LeaveEntitlement::count());
         $this->assertSame(0, LeaveBalanceTransaction::count());

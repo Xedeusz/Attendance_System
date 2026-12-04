@@ -10,6 +10,7 @@ use App\Models\Employee;
 use App\Models\EssentialEmail;
 use App\Models\Role;
 use App\Models\User;
+use Database\Seeders\LeaveCreditPolicySeeder;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
 
@@ -27,6 +28,7 @@ trait Phase3Data
 
     protected function registerEmployee(array $data): Employee
     {
+        $this->configureAnnualLeavePolicies();
         Mail::fake();
         Queue::fake([SendEssentialEmail::class]);
         config(['mail.default' => 'smtp', 'mail.mailers.smtp.transport' => 'array']);
@@ -35,6 +37,11 @@ trait Phase3Data
         $this->runQueuedInvitations();
 
         return Employee::where('employee_number', $data['employee_number'])->firstOrFail();
+    }
+
+    protected function configureAnnualLeavePolicies(): void
+    {
+        $this->seed(LeaveCreditPolicySeeder::class);
     }
 
     protected function activationToken(): string

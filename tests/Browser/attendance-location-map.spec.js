@@ -109,20 +109,29 @@ test("one shared day map, photo comparison, missing checkout, read-only controls
             .locator("input[type=file]")
             .setInputFiles("resources/images/limcoma logo.jpg");
         await owner
+            .getByRole("button", { name: "Use this crop", exact: true })
+            .click();
+        await owner
             .getByRole("button", { name: "Save Photo", exact: true })
             .click();
         await expect(
             owner.locator(".topbar .user-trigger .avatar img"),
         ).toBeVisible();
-        for (const path of [
-            "/employee/dashboard",
-            "/employee/attendance/history",
-            first.record_url,
+        for (const [path, selector] of [
+            ["/employee/dashboard", "employee-identification"],
+            ["/employee/attendance/history", ".attendance-identity img"],
+            [first.record_url, ".attendance-identity img"],
         ]) {
             await owner.goto(path);
-            await expect(
-                owner.locator(".attendance-identity img"),
-            ).toBeVisible();
+            const profilePhoto =
+                selector === "employee-identification"
+                    ? owner
+                          .getByRole("region", {
+                              name: "Employee identification",
+                          })
+                          .locator(".avatar img")
+                    : owner.locator(selector);
+            await expect(profilePhoto).toBeVisible();
         }
         await admin.bringToFront();
         await admin.goto(

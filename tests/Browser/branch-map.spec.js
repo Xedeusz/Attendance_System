@@ -186,7 +186,7 @@ test("map selection, drag, live meters, reset, MariaDB save, restore, validation
             .getByText("The branch name field is required.", { exact: true })
             .last(),
     ).toBeVisible();
-    await expect(latitude).toHaveValue("14.5995000");
+    expect(Number(await latitude.inputValue())).toBeCloseTo(14.5995, 7);
     await expect(radius).toHaveValue("100");
     await expect(marker).toHaveCount(1);
     await page
@@ -206,21 +206,24 @@ test("map selection, drag, live meters, reset, MariaDB save, restore, validation
     await map.click({ position: { x: 100, y: 100 } });
     expect(await marker.getAttribute("style")).toEqual(readOnlyMarker);
     await page.getByRole("link", { name: "Edit branch", exact: true }).click();
-    await expect(latitude).toHaveValue("14.5995000");
-    await expect(longitude).toHaveValue("120.9842000");
+    await expect(map.locator(".leaflet-control-container")).toHaveCount(1);
+    expect(Number(await latitude.inputValue())).toBeCloseTo(14.5995, 7);
+    expect(Number(await longitude.inputValue())).toBeCloseTo(120.9842, 7);
     await expect(radius).toHaveValue("100");
     await radius.fill("200");
     await page
         .getByRole("button", { name: "Save branch", exact: true })
         .click();
     await page.getByRole("link", { name: "Edit branch", exact: true }).click();
+    await expect(map.locator(".leaflet-control-container")).toHaveCount(1);
     await expect(radius).toHaveValue("200");
     await radius.fill("500");
     await map.click({ position: { x: 100, y: 100 } });
     await page.getByRole("link", { name: "Cancel", exact: true }).click();
     await page.getByRole("link", { name: "Edit branch", exact: true }).click();
+    await expect(map.locator(".leaflet-control-container")).toHaveCount(1);
     await expect(radius).toHaveValue("200");
-    await expect(latitude).toHaveValue("14.5995000");
+    expect(Number(await latitude.inputValue())).toBeCloseTo(14.5995, 7);
     for (const width of [320, 390, 768, 1440]) {
         await page.setViewportSize({ width, height: 900 });
         expect(

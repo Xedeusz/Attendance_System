@@ -1,0 +1,11 @@
+[Unit]
+Description=Schedule encrypted LIMCOMA Attendance backups
+
+[Timer]
+OnCalendar=*-*-* 01:30:00
+RandomizedDelaySec=10m
+Persistent=true
+Unit=limcoma-attendance-backup.service
+
+[Install]
+WantedBy=timers.target

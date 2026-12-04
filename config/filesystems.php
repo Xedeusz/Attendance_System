@@ -29,12 +29,12 @@ return [
     */
 
     'disks' => [
-        'leave' => ['driver' => 'local', 'root' => storage_path('app/private/leave'), 'visibility' => 'private', 'serve' => false, 'throw' => true],
-        'attendance' => ['driver' => 'local', 'root' => storage_path('app/private/attendance'), 'visibility' => 'private', 'serve' => false, 'throw' => true],
+        'leave' => ['driver' => 'local', 'root' => env('LEAVE_DISK_ROOT', storage_path('app/private/leave')), 'visibility' => 'private', 'serve' => false, 'throw' => true],
+        'attendance' => ['driver' => 'local', 'root' => env('ATTENDANCE_DISK_ROOT', storage_path('app/private/attendance')), 'visibility' => 'private', 'serve' => false, 'throw' => true],
 
         'local' => [
             'driver' => 'local',
-            'root' => storage_path('app/private'),
+            'root' => env('PRIVATE_DISK_ROOT', storage_path('app/private')),
             'serve' => false,
             'throw' => false,
             'report' => false,

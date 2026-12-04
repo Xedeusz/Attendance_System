@@ -1,0 +1,10 @@
+/srv/limcoma-attendance/shared/storage/logs/*.log /var/log/nginx/limcoma-attendance.*.log /var/log/php/limcoma-attendance-*.log {
+    daily
+    rotate 14
+    missingok
+    notifempty
+    compress
+    delaycompress
+    copytruncate
+    create 0640 attendance attendance
+}

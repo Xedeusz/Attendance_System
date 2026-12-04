@@ -1,0 +1,10 @@
+[Unit]
+Description=Monitor the LIMCOMA Attendance health endpoint
+
+[Timer]
+OnBootSec=2m
+OnUnitActiveSec=1m
+Unit=limcoma-attendance-health.service
+
+[Install]
+WantedBy=timers.target

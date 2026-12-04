@@ -85,6 +85,7 @@ class OfficialLeaveFormTest extends TestCase
 
     public function test_paper_application_uses_profile_and_server_date_and_calculates_inclusive_days(): void
     {
+        $this->freezeTime();
         $employee = $this->attendee();
         $type = LeaveType::factory()->create(['name' => 'Vacation Leave']);
         LeaveType::factory()->create(['name' => 'Sick Leave']);

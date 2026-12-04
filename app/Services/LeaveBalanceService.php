@@ -18,6 +18,13 @@ use Illuminate\Validation\ValidationException;
 
 class LeaveBalanceService
 {
+    /** @var array<string, string> */
+    private const REQUIRED_ANNUAL_POLICY_LABELS = [
+        'VACATION' => 'Vacation Leave',
+        'SICK' => 'Sick Leave',
+        'BIRTHDAY' => 'Birthday Leave',
+    ];
+
     /** @return array{period:string,entitled:float,approved:float,pending:float,remaining:float,available:float,balance:?EmployeeLeaveBalance,event_reference:?string,eligibility_status:?string} */
     public function summary(int|Employee $employee, int|LeaveType $type, string $period, ?int $excludeLeaveRequestId = null): array
     {
@@ -266,14 +273,19 @@ class LeaveBalanceService
      *
      * @return array{allocated:int,skipped:int,review:int}
      */
-    public function allocateAnnual(Employee $employee, User $actor, int $year, bool $apply = true): array
+    public function allocateAnnual(Employee $employee, User $actor, int $year, bool $apply = true, bool $requireConfiguredPolicies = false): array
     {
         $result = ['allocated' => 0, 'skipped' => 0, 'review' => 0];
         $reference = $this->annualReference($year);
         $periodStart = sprintf('%d-01-01', $year);
         $periodEnd = sprintf('%d-12-31', $year);
+        $policies = $this->annualPolicies($year);
 
-        foreach ($this->annualPolicies($year) as $policy) {
+        if ($requireConfiguredPolicies) {
+            $this->assertRequiredAnnualPolicies($policies);
+        }
+
+        foreach ($policies as $policy) {
             $key = 'entitlement:'.$employee->id.':'.$policy->leave_type_id.':'.$reference;
             if (LeaveEntitlement::where('idempotency_key', $key)->exists()) {
                 $result['skipped']++;
@@ -309,6 +321,29 @@ class LeaveBalanceService
         }
 
         return $result;
+    }
+
+    /** @param Collection<int, LeavePolicy> $policies */
+    private function assertRequiredAnnualPolicies(Collection $policies): void
+    {
+        $policiesByCode = $policies->keyBy(fn (LeavePolicy $policy): string => $policy->type->code);
+        $missingPolicyLabels = collect(self::REQUIRED_ANNUAL_POLICY_LABELS)
+            ->reject(function (string $label, string $code) use ($policiesByCode): bool {
+                $policy = $policiesByCode->get($code);
+
+                return $policy !== null && (float) $policy->default_days > 0;
+            })
+            ->values();
+
+        if ($missingPolicyLabels->isEmpty()) {
+            return;
+        }
+
+        $message = $missingPolicyLabels->count() === 1
+            ? 'Employee creation could not be completed because the current '.$missingPolicyLabels->first().' policy is missing or invalid. Please configure the required leave policy before continuing.'
+            : 'Employee creation could not be completed because required annual leave policies are missing or invalid: '.$missingPolicyLabels->implode(', ').'. Please configure the required leave policies before continuing.';
+
+        throw ValidationException::withMessages(['leave_policy' => $message]);
     }
 
     /** @param array{source:string,reference:string,period_start:CarbonInterface|string,period_end:CarbonInterface|string,days:float,event_date?:string|null,event_variant?:string|null,eligibility_status?:string,verification_notes?:string|null} $grant */

@@ -41,7 +41,7 @@ class LeaveCreditPolicySeeder extends Seeder
             );
 
             LeavePolicy::updateOrCreate(
-                ['leave_type_id' => $type->id, 'effective_from' => '2026-01-01'],
+                ['leave_type_id' => $type->id, 'effective_from' => '2026-01-01 00:00:00'],
                 [
                     'effective_until' => null,
                     'allocation_basis' => $definition['basis'],

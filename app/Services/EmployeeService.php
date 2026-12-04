@@ -67,7 +67,12 @@ class EmployeeService
             if ($new && $employee->employment_status === 'active') {
                 // Initial annual credits belong to the same transaction as the profile and the
                 // assignment, so a failure cannot leave an employee without their entitlements.
-                $allocations = $this->balances->allocateAnnual($employee, auth()->user(), (int) now(config('attendance.timezone'))->format('Y'));
+                $allocations = $this->balances->allocateAnnual(
+                    $employee,
+                    auth()->user(),
+                    (int) now(config('attendance.timezone'))->format('Y'),
+                    requireConfiguredPolicies: true,
+                );
                 if ($allocations['allocated'] > 0) {
                     $this->audit->record('employee.leave_credits_allocated', $employee, [
                         'policy_period' => (string) now(config('attendance.timezone'))->format('Y'),

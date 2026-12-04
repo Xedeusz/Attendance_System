@@ -95,6 +95,7 @@ class AccountActivationTest extends TestCase
 
     public function test_local_capture_encrypts_tokens_and_requires_hr_reauthentication(): void
     {
+        $this->configureAnnualLeavePolicies();
         $this->app->instance('env', 'local');
         config(['mail.default' => 'private_local']);
         Mail::purge('private_local');

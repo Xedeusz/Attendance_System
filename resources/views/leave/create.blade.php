@@ -171,7 +171,7 @@
                         <div><dt class="muted">This request</dt><dd class="font-semibold tabular-nums" x-text="numericDays ? $leaveDaysWithUnit(numericDays) : 'Select dates'"></dd></div>
                         <div><dt class="muted">Projected after approval</dt><dd class="font-semibold tabular-nums" x-text="projectedAvailable === null ? '—' : $leaveDaysWithUnit(projectedAvailable)"></dd></div>
                     </dl>
-                    <p x-show="insufficient" x-cloak class="mt-3 text-sm font-semibold text-red-700" x-text="'Insufficient ' + leaveType.name + ' credits. You have ' + $leaveDaysWithUnit(leaveType.available) + ' available, but your application requires ' + $leaveDaysWithUnit(numericDays) + '.'"></p>
+                    <p x-show="insufficient" x-cloak class="mt-3 text-sm font-semibold text-red-700" x-text="leaveType ? 'Insufficient ' + leaveType.name + ' credits. You have ' + $leaveDaysWithUnit(leaveType.available) + ' available, but your application requires ' + $leaveDaysWithUnit(numericDays) + '.' : ''"></p>
                     @error('requested_duration')<p class="field-error mt-3">{{ $message }}</p>@enderror
                     <p class="small muted mt-3">The projection uses calendar dates. Your supervisor confirms the final charge under the saved schedule and holiday policy.</p>
                 </section>

@@ -56,11 +56,13 @@ test("profile preview, save, cross-session avatars, replacement, removal and res
             const idBox = await identity.boundingBox();
             const attendanceBox = await attendance.boundingBox();
             if (width >= 768) {
-                expect(attendanceBox.x).toBeGreaterThan(idBox.x + idBox.width);
-                expect(attendanceBox.y).toBe(idBox.y);
+                expect(idBox.x).toBeGreaterThan(
+                    attendanceBox.x + attendanceBox.width,
+                );
+                expect(idBox.y).toBe(attendanceBox.y);
             } else {
-                expect(attendanceBox.y).toBeGreaterThanOrEqual(
-                    idBox.y + idBox.height,
+                expect(idBox.y).toBeGreaterThanOrEqual(
+                    attendanceBox.y + attendanceBox.height,
                 );
             }
             expect(
