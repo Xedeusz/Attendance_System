@@ -7,6 +7,8 @@ use App\Mail\AccountInvitationMail;
 use App\Models\AccountInvitation;
 use App\Models\AuditLog;
 use App\Models\Branch;
+use App\Models\Department;
+use App\Models\Employee;
 use App\Models\EssentialEmail;
 use App\Models\Role;
 use App\Models\User;
@@ -24,6 +26,29 @@ use Tests\TestCase;
 class EmployeeManagementTest extends TestCase
 {
     use Phase3Data, RefreshDatabase;
+
+    public function test_directory_totals_use_employment_and_active_units_independently_of_filters(): void
+    {
+        $hr = $this->hr();
+        $department = Department::factory()->create();
+        $inactiveDepartment = Department::factory()->create(['status' => 'inactive']);
+        Branch::factory()->create();
+        Branch::factory()->create(['status' => 'inactive']);
+
+        $pendingEmployee = User::factory()->create(['account_status' => 'pending_activation']);
+        $activeEmployee = Employee::factory()->for($pendingEmployee)->for($department)->create();
+        Employee::factory()->for($inactiveDepartment)->create(['employment_status' => 'inactive']);
+
+        $this->actingAs($hr)->get(route('hr.employees.index', [
+            'department_id' => $department->id,
+            'account_status' => 'pending_activation',
+        ]))->assertOk()
+            ->assertViewHas('workforce', ['employees' => 2, 'active' => 1, 'departments' => 1, 'branches' => 1])
+            ->assertViewHas('employees', fn ($employees): bool => $employees->total() === 1 && $employees->first()->is($activeEmployee))
+            ->assertSee(route('hr.employees.show', $activeEmployee))
+            ->assertSee(route('hr.employees.edit', $activeEmployee))
+            ->assertSee('Pending activation');
+    }
 
     public function test_hr_creation_is_atomic_and_fixed_to_pending_employee(): void
     {

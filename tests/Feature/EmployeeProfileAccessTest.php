@@ -88,12 +88,16 @@ class EmployeeProfileAccessTest extends TestCase
         $this->get($photo)->assertOk()->assertHeader('Content-Type', 'image/jpeg');
         $this->get(route('supervisor.leave.employees.profile', $employee))->assertSee($photo, false);
         $this->actingAs($this->reviewer())->get($photo)->assertOk();
+        $this->get(route('hr.employees.index'))->assertOk()->assertSee($photo, false);
         $this->actingAs($this->attendee()->user)->get($photo)->assertForbidden();
         $owner = app(ProfilePhotoService::class)->update($owner, $this->cameraImage(80));
         $this->actingAs($supervisor)->get($photo)->assertNotFound();
         $this->get($owner->avatarData()['url'])->assertOk();
         app(ProfilePhotoService::class)->update($owner, null);
         $this->get(route('supervisor.leave.employees.profile', $employee))->assertOk()->assertSee($owner->avatarData()['initials'])->assertDontSee('/profile/photo/employees/');
+        $this->actingAs($this->reviewer())->get(route('hr.employees.index'))->assertOk()
+            ->assertSee($owner->avatarData()['initials'])
+            ->assertDontSee('/profile/photo/employees/');
     }
 
     public function test_employee_keeps_own_profile_actions_and_cannot_use_admin_profile_routes(): void

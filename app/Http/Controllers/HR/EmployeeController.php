@@ -34,7 +34,25 @@ class EmployeeController extends Controller
             ->when($filters['account_status'] ?? null, fn ($query, $status) => $query->whereHas('user', fn ($user) => $user->where('account_status', $status)))
             ->orderBy($filters['sort'] ?? 'created_at', $filters['direction'] ?? 'desc')->orderBy('id')->paginate(15)->withQueryString();
 
-        return view('hr.employees.index', ['employees' => $employees, 'branches' => Branch::orderBy('branch_name')->pluck('branch_name', 'id'), 'departments' => Department::orderBy('department_name')->pluck('department_name', 'id')]);
+        foreach ($employees as $employee) {
+            $employee->user->setRelation('employee', $employee);
+        }
+
+        $employeeCounts = Employee::query()->toBase()
+            ->selectRaw('count(*) as total, count(case when employment_status = ? then 1 end) as active', ['active'])
+            ->first();
+
+        return view('hr.employees.index', [
+            'employees' => $employees,
+            'branches' => Branch::orderBy('branch_name')->pluck('branch_name', 'id'),
+            'departments' => Department::orderBy('department_name')->pluck('department_name', 'id'),
+            'workforce' => [
+                'employees' => (int) $employeeCounts->total,
+                'active' => (int) $employeeCounts->active,
+                'departments' => Department::where('status', 'active')->count(),
+                'branches' => Branch::where('status', 'active')->count(),
+            ],
+        ]);
     }
 
     public function create(): View

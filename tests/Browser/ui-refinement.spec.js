@@ -4,7 +4,8 @@ import { mkdirSync } from "node:fs";
 
 const php = process.env.PHP_BINARY || "C:\\xampp\\php\\php.exe";
 const phase = process.env.UI_REVIEW_PHASE || "after";
-const screenshotRoot = process.env.UI_SCREENSHOT_DIR || `.tools/ui-review/${phase}`;
+const screenshotRoot =
+    process.env.UI_SCREENSHOT_DIR || `.tools/ui-review/${phase}`;
 let hr, employee;
 
 test.beforeAll(() => {
@@ -135,7 +136,9 @@ test("representative HR and Employee screens retain accessible workflows across 
         await page.setViewportSize({ width: 320, height: 1000 });
         await page.goto("/hr/employees?q=" + hr.prefix + "-no-results");
         await expect(
-            page.getByText("No employees match this view", { exact: true }),
+            page.getByText("No employees match your current filters.", {
+                exact: true,
+            }),
         ).toBeVisible();
         await fits(page);
         await expect(page.locator("#workspace-navigation")).toHaveJSProperty(
@@ -211,6 +214,63 @@ test("representative HR and Employee screens retain accessible workflows across 
     expect(errors).toEqual([]);
 });
 
+test("employee directory keeps filters, actions and scrollable records usable across widths", async ({
+    page,
+}) => {
+    await login(page, hr);
+    await page.goto("/hr/employees");
+    const row = page.getByRole("row").filter({ hasText: hr.prefix + "-EMP" });
+    await expect(
+        row.getByRole("link", { name: "View Profile" }),
+    ).toHaveAttribute("href", /\/hr\/employees\/\d+$/);
+    await expect(
+        row.getByRole("link", { name: "Edit", exact: true }),
+    ).toHaveAttribute("href", /\/hr\/employees\/\d+\/edit$/);
+    await expect(row.locator(".directory-avatar")).toContainText(/\S/);
+    await expect(
+        page.getByRole("link", { name: "Register employee" }),
+    ).toHaveAttribute("href", /\/hr\/employees\/create$/);
+    const tableRegion = page.getByRole("region", {
+        name: "Employee directory",
+    });
+    for (const width of [360, 390, 768, 1024, 1366, 1440, 1920]) {
+        await page.setViewportSize({ width, height: 900 });
+        await fits(page);
+        await expect(page.locator(".directory-metric")).toHaveCount(4);
+        await expect(tableRegion).toBeVisible();
+        if ([390, 1440].includes(width)) {
+            await page.screenshot({
+                path: `${screenshotRoot}/employee-directory-${width}.png`,
+                fullPage: true,
+            });
+        }
+    }
+    await page.setViewportSize({ width: 390, height: 900 });
+    await tableRegion.focus();
+    await page.keyboard.press("ArrowRight");
+    await expect
+        .poll(() => tableRegion.evaluate((node) => node.scrollLeft))
+        .toBeGreaterThan(0);
+
+    const disclosure = page.locator(".directory-more");
+    await disclosure.locator("summary").focus();
+    await page.keyboard.press("Enter");
+    await expect(disclosure).toHaveJSProperty("open", true);
+    await page.getByLabel("Employment", { exact: true }).selectOption("active");
+    await page.getByLabel("Search employees").fill(hr.prefix + "-missing");
+    await page.getByRole("button", { name: "Apply filters" }).click();
+    await expect(
+        page.getByText("No employees match your current filters."),
+    ).toBeVisible();
+    await expect(disclosure).toHaveJSProperty("open", true);
+    await page
+        .getByRole("link", { name: "Reset filters", exact: true })
+        .click();
+    await expect(row).toBeVisible();
+    await expect(page.getByLabel("Search employees")).toHaveValue("");
+    await expect(disclosure).toHaveJSProperty("open", false);
+});
+
 test("attendance filters align and submit at desktop, tablet, and mobile widths", async ({
     page,
 }) => {
@@ -271,10 +331,14 @@ test("work calendar opens date details with the keyboard and filters the compact
     await page.getByText("Filters", { exact: true }).click();
     await page.getByRole("checkbox", { name: "Work schedule" }).uncheck();
     await expect(selectedDay.getByText("No schedule")).toBeHidden();
-    const refresh = page.waitForResponse((response) => response.request().headers()["x-workspace-sync"] === "1");
+    const refresh = page.waitForResponse(
+        (response) => response.request().headers()["x-workspace-sync"] === "1",
+    );
     await page.evaluate(() => window.dispatchEvent(new Event("online")));
     await (await refresh).finished();
-    await expect(page.getByRole("checkbox", { name: "Work schedule" })).not.toBeChecked();
+    await expect(
+        page.getByRole("checkbox", { name: "Work schedule" }),
+    ).not.toBeChecked();
     await page.getByRole("button", { name: "Reset filters" }).click();
     await expect(
         page.getByRole("checkbox", { name: "Work schedule" }),
@@ -348,16 +412,27 @@ test("HR dashboard reflows its four metrics and keeps navigation usable", async 
     const cards = statistics.locator("[data-metric]");
     const firstLink = cards.first().getByRole("link");
     await expect(cards).toHaveCount(4);
-    await expect(page.getByRole("heading", { name: "HR Action Center" })).toBeVisible();
-    await expect(page.getByRole("link", { name: "View Attendance Monitoring" })).toHaveAttribute("href", new RegExp("/hr/attendance"));
+    await expect(
+        page.getByRole("heading", { name: "HR Action Center" }),
+    ).toBeVisible();
+    await expect(
+        page.getByRole("link", { name: "View Attendance Monitoring" }),
+    ).toHaveAttribute("href", new RegExp("/hr/attendance"));
 
-    for (const [width, columns] of [[1440, 4], [768, 2], [390, 2], [320, 1]]) {
+    for (const [width, columns] of [
+        [1440, 4],
+        [768, 2],
+        [390, 2],
+        [320, 1],
+    ]) {
         await page.setViewportSize({ width, height: 900 });
         await fits(page);
         const positions = await cards.evaluateAll((elements) =>
             elements.map((element) => element.getBoundingClientRect().top),
         );
-        expect(positions.filter((top) => top === positions[0])).toHaveLength(columns);
+        expect(positions.filter((top) => top === positions[0])).toHaveLength(
+            columns,
+        );
         if ([1440, 390].includes(width)) {
             await page.screenshot({
                 path: screenshotRoot + "/hr-dashboard-light-" + width + ".png",
